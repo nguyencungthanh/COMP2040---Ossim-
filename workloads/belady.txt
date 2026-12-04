@@ -1,0 +1,7 @@
+# Classic Belady anomaly reference string (Silberschatz Fig. 10.14):
+# 1,2,3,4,1,2,5,1,2,3,4,5.
+# FIFO: 9 faults with 3 frames, 10 with 4 (anomaly).
+# LRU: 10 faults with 3 frames, 8 with 4.
+process Belady arrive=0 pages=6
+    cpu 12 refs=1,2,3,4,1,2,5,1,2,3,4,5
+end

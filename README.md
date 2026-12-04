@@ -2,8 +2,8 @@
 
 A C99, tick-based simulator combining six CPU schedulers, demand paging,
 a single disk, semaphores, multi-instance resources, deadlock detection and
-optional deadlock recovery. The current submission is Checkpoint 1:
-CPU scheduling, resource deadlock detection and their tests.
+optional deadlock recovery. The implementation covers Checkpoints 1 and 2 and
+theme 8 (deadlock recovery); final experiments and the report are in progress.
 
 ## Build and verify
 
@@ -93,6 +93,22 @@ at a time. Run `./build/deadlock_snapshot` after `make test`. Its textbook
 processes P0..P4 correspond to simulator pids 1..5. The initial state is reducible;
 changing P2's C request from 0 to 1 leaves simulator pids 2,3,4,5 deadlocked.
 
+### Theme 8 validation
+
+The three-process cycle gives the two victim policies different outcomes:
+
+```sh
+./ossim workloads/deadlock_three.txt --sched rr --quantum 2 --no-paging \
+  --deadlock-every 5 --deadlock-recovery highest-pid --max-ticks 100
+./ossim workloads/deadlock_three.txt --sched rr --quantum 2 --no-paging \
+  --deadlock-every 5 --deadlock-recovery least-cpu --max-ticks 100
+```
+
+The first reports `victim=3 lost_cpu=6`; the second reports
+`victim=1 lost_cpu=5`. `tests/deadlock_recovery.c` applies the real
+`kernel_abort()` path to the textbook vector and checks `highest-pid` selecting
+pid 5 with 4 lost ticks and `least-cpu` selecting pid 3 with 2 lost ticks.
+
 The resource detector assumes processes that can finish eventually release
 their allocations, as in the textbook algorithm. Resource ownership is not
 tracked for semaphores; arbitrary semaphore-only or mixed semaphore/resource
@@ -125,9 +141,12 @@ draws, so preserve generated files and use matched seeds for comparisons.
 ## Repository contents
 
 - `src/` and `include/`: simulator implementation and interfaces.
-- `tests/`: shell, Python and C checks, plus the hand-derived scheduling fixture.
+- `tests/`: shell, Python and C checks, including textbook deadlock detection
+  and recovery checks, plus the hand-derived scheduling fixture.
 - `workloads/`: input fixtures required to run and test the simulator.
 - `tools/generate_workload.py`: seeded workload generator used by the tests.
+- `tools/run_experiments.py`: reproducible experiment grids and CSV/table
+  output; results are kept outside version control under `reports/experiments/`.
 - `tools/validate_integration.py`: optional mixed-policy integration checks.
 - `Makefile`: build and test commands; `.gitignore`: source-only tracking rules.
 

@@ -88,6 +88,19 @@ check "Deadlock recovery highest pid aborts one victim" \
 check "Deadlock recovery least CPU aborts B with 4 ticks" \
       "$BIN workloads/deadlock.txt --sched rr --quantum 2 --no-paging --deadlock-every 5 --deadlock-recovery least-cpu" \
       "policy=least-cpu victim=2 lost_cpu=4"
+check "Three-process cycle detection reports pids 1 2 3" \
+      "$BIN workloads/deadlock_three.txt --sched rr --quantum 2 --no-paging --deadlock-every 5 --max-ticks 100" \
+      "pids: 1 2 3"
+check "Three-process cycle highest-pid recovery chooses pid 3 with 6 lost ticks" \
+      "$BIN workloads/deadlock_three.txt --sched rr --quantum 2 --no-paging --deadlock-every 5 --deadlock-recovery highest-pid --max-ticks 100" \
+      "victim=3 lost_cpu=6"
+check "Three-process cycle least-cpu recovery chooses pid 1 with 5 lost ticks" \
+      "$BIN workloads/deadlock_three.txt --sched rr --quantum 2 --no-paging --deadlock-every 5 --deadlock-recovery least-cpu --max-ticks 100" \
+      "victim=1 lost_cpu=5"
+check "Textbook recovery highest-pid chooses pid 5 with 4 lost ticks" \
+      "./build/deadlock_recovery highest-pid" "victim=5 lost_cpu=4"
+check "Textbook recovery least-cpu chooses pid 3 with 2 lost ticks" \
+      "./build/deadlock_recovery least-cpu" "victim=3 lost_cpu=2"
 check "Textbook detection safe then deadlocked vector snapshots" \
       "./build/deadlock_snapshot" "DEADLOCK t=5 pids: 2 3 4 5"
 if ./build/policy_edges; then pass=$((pass + 6)); else fail=1; fi

@@ -1,0 +1,33 @@
+resource R1 1
+resource R2 1
+resource R3 1
+
+process A arrive=0 pages=1
+    cpu 2
+    acquire R1
+    cpu 3
+    acquire R2
+    cpu 1
+    release R2
+    release R1
+end
+
+process B arrive=0 pages=1
+    cpu 1
+    acquire R2
+    cpu 6
+    acquire R3
+    cpu 1
+    release R3
+    release R2
+end
+
+process C arrive=0 pages=1
+    cpu 4
+    acquire R3
+    cpu 2
+    acquire R1
+    cpu 1
+    release R1
+    release R3
+end
