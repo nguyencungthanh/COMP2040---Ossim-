@@ -113,9 +113,58 @@ The resource detector assumes processes that can finish eventually release
 their allocations, as in the textbook algorithm. Resource ownership is not
 tracked for semaphores; arbitrary semaphore-only or mixed semaphore/resource
 cycles are not diagnosed. FIFO admission can impose dependencies beyond the
-textbook resource-vector model. Recovery aborts rather than restarts and does
-not promise starvation freedom. Workloads must explicitly release resources
+textbook resource-vector model. Workloads must explicitly release resources
 they acquire; normal termination does not automatically release them.
+
+### Restart (total rollback) and the victim guard
+
+`--deadlock-action kill|restart` chooses what recovery does to the victim;
+`kill` is the default, so runs without the option are unchanged. `restart`
+calls `kernel_restart()`: the victim leaves every waiting list, gives back what
+it holds, loses its frames, and arrives again at the next tick to run all of
+its operations from the beginning. It keeps its arrival time, so its
+turnaround includes the lost runs; the CPU it had used since its last start is
+added to `recovery_lost_cpu`, and `least-cpu` compares only that work.
+
+With restart a deadlock can form again with the same processes, so the
+victim choice has a guard (on by default, `--no-victim-guard` turns it off for
+experiments):
+
+1. The candidate that arrived first (lowest pid on ties) is never chosen while
+   there is another one. The oldest unfinished process therefore never rolls
+   back and always progresses, so the system cannot livelock and no process is
+   restarted forever.
+2. Among the others, fewer rollbacks come first; the policy breaks ties.
+
+Rule 2 alone is not enough with total rollback: two processes that meet in
+every round then restart each other in turn and neither finishes (this was
+observed before rule 1 was added). Restart repeats semaphore operations a
+victim already did, so it is meant for resource-only critical sections.
+
+```sh
+./ossim workloads/deadlock.txt --sched rr --quantum 2 --no-paging \
+  --deadlock-every 5 --deadlock-recovery highest-pid --deadlock-action restart --gantt
+./ossim workloads/deadlock_guard.txt --sched rr --quantum 2 --no-paging \
+  --deadlock-every 1 --deadlock-recovery highest-pid --deadlock-action restart
+./ossim workloads/deadlock_guard.txt --sched rr --quantum 2 --no-paging \
+  --deadlock-every 1 --deadlock-recovery highest-pid --deadlock-action restart \
+  --no-victim-guard
+```
+
+Hand checks in `make test`: on `deadlock.txt`, B is rolled back at t=15 (4 lost
+ticks), arrives again at 16 behind A and runs 18-23, giving finish times
+A=18, B=24, C=15 and averages T/W/R = 18.67/8.67/1.67. On
+`deadlock_guard.txt` the cycle {1,2,3} forms at t=8 and t=19; C is rolled back
+first, and at t=19 the guard picks B (C already has a rollback) while
+`--no-victim-guard` picks C again. `tests/deadlock_restart.c` runs the textbook
+Section 8.6.2 vector twice with the real `kernel_restart()`: highest-pid
+restarts pid 5 then pid 4 with the guard (pid 5 twice without), least-cpu
+restarts pid 3 then pid 5 (pid 3 twice without).
+
+With detection on, the summary adds `deadlock_checks`, `deadlocks` (reports)
+and `avg_detection_delay`: the detection tick minus the tick the deadlock
+formed, which is when the last member of the set blocked. With restart it
+also adds `rollbacks`, `max_rollbacks` (most for one process) and the guard.
 
 ## Reproducible workload generator
 
@@ -130,6 +179,12 @@ python3 tools/generate_workload.py --seed 42 --processes 8 --bursts 4 \
   --frames 12 --disk sstf
 ```
 
+For theme 8, `--resources N` (2..32, default 0 = none) declares single-type
+resources R1..RN with `--resource-instances` each, and with
+`--resource-probability` a CPU burst runs while holding two random resources,
+taken in random order (acquire Rx, first half, acquire Ry, second half, release
+both), so deadlocks can form. Without `--resources` the output is unchanged.
+
 Use `--disk-pattern random|local|sequential`; cylinders default to 200. Disk
 requests and I/O occur between CPU bursts. Locality is the probability of drawing
 from a per-process hot set; the remaining references draw from all virtual pages,
@@ -141,12 +196,14 @@ draws, so preserve generated files and use matched seeds for comparisons.
 ## Repository contents
 
 - `src/` and `include/`: simulator implementation and interfaces.
-- `tests/`: shell, Python and C checks, including textbook deadlock detection
-  and recovery checks, plus the hand-derived scheduling fixture.
+- `tests/`: shell, Python and C checks, including textbook deadlock detection,
+  kill and restart recovery checks, plus the hand-derived scheduling fixture.
 - `workloads/`: input fixtures required to run and test the simulator.
 - `tools/generate_workload.py`: seeded workload generator used by the tests.
 - `tools/run_experiments.py`: reproducible experiment grids and CSV/table
   output; results are kept outside version control under `reports/experiments/`.
+  E4 runs the recovery fixtures with kill and restart, and E4b 30 generated
+  resource workloads over detection interval, action, victim policy and guard.
 - `tools/validate_integration.py`: optional mixed-policy integration checks.
 - `Makefile`: build and test commands; `.gitignore`: source-only tracking rules.
 
