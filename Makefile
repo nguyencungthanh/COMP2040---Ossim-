@@ -25,7 +25,10 @@ build/deadlock_snapshot: tests/deadlock_snapshot.c src/sync.c src/process.c src/
 build/deadlock_recovery: tests/deadlock_recovery.c $(filter-out build/main.o,$(OBJ))
 	$(CC) $(CFLAGS) -o $@ $^
 
-test: $(BIN) build/policy_edges build/deadlock_snapshot build/deadlock_recovery
+build/deadlock_restart: tests/deadlock_restart.c $(filter-out build/main.o,$(OBJ))
+	$(CC) $(CFLAGS) -o $@ $^
+
+test: $(BIN) build/policy_edges build/deadlock_snapshot build/deadlock_recovery build/deadlock_restart
 	sh tests/run.sh
 
 clean:
