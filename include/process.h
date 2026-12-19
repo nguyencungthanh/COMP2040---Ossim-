@@ -74,6 +74,8 @@ typedef struct pcb {
     int      page_faults;
     int      disk_requests;
     int      dispatches;
+    int      rollbacks;       /* times restarted to break a deadlock (theme 8) */
+    tick_t   lost_cpu;        /* cpu ticks thrown away by those restarts */
 } pcb_t;
 
 extern pcb_t procs[MAX_PROCS];

@@ -74,6 +74,7 @@ void kernel_init(void)
         pcb_t *p = &procs[i];
         p->state = P_NEW; p->cur = 0;
         p->first_run = -1; p->finish = -1;
+        p->rollbacks = 0; p->lost_cpu = 0;
         for (int k = 0; k < p->nops; k++) {
             p->ops[k].remaining = p->ops[k].type == OP_CPU ? p->ops[k].length : 0;
             p->ops[k].ref_pos = 0;
@@ -97,29 +98,66 @@ static void kernel_terminate(pcb_t *p)
     trace("P%d (%s) terminated", p->pid, p->name);
 }
 
+/* A deadlock victim leaves every semaphore and resource waiting list. */
+static void leave_wait_lists(pcb_t *p, const char *who)
+{
+    if (p->state != P_WAITING || (p->wait_reason != W_SEM && p->wait_reason != W_RES))
+        die("%s: P%d is not blocked on a semaphore or resource", who, p->pid);
+    for (int i = 0; i < nsems; i++) q_remove(&sems[i].waiters, p);
+    for (int i = 0; i < nres; i++) {
+        q_remove(&resources[i].waiters, p);
+        resources[i].requested[p->pid] = 0;
+    }
+}
+
+/* A deadlock victim gives back every instance it holds, which can wake other
+ * processes. Even a resource the victim did not hold may now have a
+ * satisfiable FIFO head after removing the victim from its wait list. */
+static void release_all(pcb_t *p)
+{
+    for (int i = 0; i < nres; i++)
+        res_release(p, &resources[i], resources[i].allocated[p->pid]);
+}
+
 /* Kill p to break a deadlock. p must be blocked on a semaphore or a
  * resource. It leaves every waiting list, gives back what it holds (which
  * can wake other processes) and frees its frames. It does not count as
  * finished in the report. */
 void kernel_abort(pcb_t *p)
 {
-    if (p->state != P_WAITING || (p->wait_reason != W_SEM && p->wait_reason != W_RES))
-        die("kernel_abort: P%d is not blocked on a semaphore or resource", p->pid);
+    leave_wait_lists(p, "kernel_abort");
     trace("P%d (%s) aborted", p->pid, p->name);
-    for (int i = 0; i < nsems; i++) q_remove(&sems[i].waiters, p);
-    for (int i = 0; i < nres; i++) {
-        q_remove(&resources[i].waiters, p);
-        resources[i].requested[p->pid] = 0;
-    }
     proc_set_state(p, P_TERMINATED, W_NONE);
     p->finish = -1;
     mem_release(p);
     finished++;
     aborted++;
-    /* Even a resource the victim did not hold may now have a satisfiable
-     * FIFO head after removing the victim from its wait list. */
-    for (int i = 0; i < nres; i++)
-        res_release(p, &resources[i], resources[i].allocated[p->pid]);
+    release_all(p);
+}
+
+/* Theme 8, total rollback: break a deadlock by restarting p from its first
+ * operation instead of killing it. Like kernel_abort() it leaves every
+ * waiting list, gives back what it holds and frees its frames, but p is not
+ * terminated: it arrives again at the next tick. The cpu ticks it ran so far
+ * are lost (p->lost_cpu). The ops it already did are not undone, so a restart
+ * repeats any wait or signal on a semaphore; resources are given back here. */
+void kernel_restart(pcb_t *p)
+{
+    leave_wait_lists(p, "kernel_restart");
+    trace("P%d (%s) rolled back, arrives again at t=%ld", p->pid, p->name, now + 1);
+    proc_set_state(p, P_NEW, W_NONE);
+    mem_release(p);
+    p->rollbacks++;
+    p->lost_cpu = p->cpu_time;
+    p->level = 0;
+    p->quantum_used = 0;
+    for (int k = 0; k < p->nops; k++) {
+        p->ops[k].remaining = p->ops[k].type == OP_CPU ? p->ops[k].length : 0;
+        p->ops[k].ref_pos = 0;
+    }
+    p->cur = 0;
+    event_push(now + 1, EV_ARRIVAL, p->pid);
+    release_all(p);
 }
 
 /* p has finished its current op. Move on until p has cpu work, blocks or

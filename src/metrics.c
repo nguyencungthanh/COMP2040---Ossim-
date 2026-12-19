@@ -37,10 +37,13 @@ void metrics_report(void)
         pcb_t *p = &procs[i];
         long ta = p->finish >= 0 ? p->finish - p->arrival : -1;
         long rt = p->first_run >= 0 ? p->first_run - p->arrival : -1;
-        printf("%-4d %-10s %7ld %7ld %7ld %10ld %8ld %8ld %6ld %6d %6d%s\n",
+        printf("%-4d %-10s %7ld %7ld %7ld %10ld %8ld %8ld %6ld %6d %6d%s",
                p->pid, p->name, p->arrival, p->first_run, p->finish, ta, p->wait_time, rt,
                p->cpu_time, p->page_faults, p->disk_requests,
                p->state != P_TERMINATED ? "  (unfinished)" : p->finish < 0 ? "  (aborted)" : "");
+        /* Theme 8 restart: cpu and times above include the runs that were lost. */
+        if (p->rollbacks) printf("  (rolled back %dx, lost %ld cpu)", p->rollbacks, p->lost_cpu);
+        printf("\n");
         if (p->finish >= 0) { sum_ta += ta; sum_wt += p->wait_time; sum_rt += rt; done++; }
     }
     if (cfg.gantt) metrics_print_gantt();
@@ -65,6 +68,19 @@ void metrics_report(void)
     /* From the tick of the fault until the page-in is done: waiting in the
      * disk queue, seek and transfer. */
     printf("  recoveries=%ld recovery_lost_cpu=%ld\n", deadlock_recoveries, recovery_lost_cpu);
+    if (cfg.deadlock_interval > 0)
+        printf("  deadlock_checks=%ld deadlocks=%ld avg_detection_delay=%.2f\n",
+               deadlock_checks, deadlocks_found,
+               deadlocks_found ? (double)detection_delay_total / deadlocks_found : 0);
+    if (cfg.deadlock_action && !strcmp(cfg.deadlock_action, "restart")) {
+        int max_rb = 0; long total_rb = 0;
+        for (int i = 0; i < nprocs; i++) {
+            total_rb += procs[i].rollbacks;
+            if (procs[i].rollbacks > max_rb) max_rb = procs[i].rollbacks;
+        }
+        printf("  rollbacks=%ld max_rollbacks=%d victim_guard=%s\n",
+               total_rb, max_rb, cfg.victim_guard ? "on" : "off");
+    }
     printf("  avg_fault_service=%.2f\n",
            faults_served ? (double)fault_service_total / faults_served : 0);
 }

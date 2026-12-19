@@ -53,5 +53,8 @@ void res_release(pcb_t *p, resource_t *r, int n);
 /* Called every cfg.deadlock_interval ticks. */
 void deadlock_check(void);
 extern long deadlock_recoveries, recovery_lost_cpu;
+/* Calls of deadlock_check(), deadlocks it reported, and the sum over those of
+ * (detection tick - tick the deadlock formed). */
+extern long deadlock_checks, deadlocks_found, detection_delay_total;
 
 #endif

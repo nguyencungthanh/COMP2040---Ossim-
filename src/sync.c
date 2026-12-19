@@ -10,6 +10,11 @@ int        nsems = 0;
 resource_t resources[MAX_RES];
 int        nres = 0;
 
+/* Tick at which each pid last blocked in res_acquire(). A deadlocked set
+ * cannot change once its last member blocks, so the largest of these over
+ * the set is the tick at which that deadlock formed. */
+static tick_t res_blocked_at[MAX_PROCS + 1];
+
 ksem_t *sem_find(const char *name)
 {
     for (int i = 0; i < nsems; i++) if (strcmp(sems[i].name, name) == 0) return &sems[i];
@@ -82,6 +87,7 @@ bool res_acquire(pcb_t *p, resource_t *r, int n)
         return true;
     }
     r->requested[p->pid] = n;
+    res_blocked_at[p->pid] = now;
     q_push(&r->waiters, p);
     proc_set_state(p, P_WAITING, W_RES);
     trace("P%d acquire(%s,%d) blocks (available %d)", p->pid, r->name, n, r->available);
@@ -116,6 +122,7 @@ void res_release(pcb_t *p, resource_t *r, int n)
  * This is a resource detector: semaphores have no ownership relation and
  * arbitrary future signal operations cannot be inferred by this algorithm. */
 long deadlock_recoveries = 0, recovery_lost_cpu = 0;
+long deadlock_checks = 0, deadlocks_found = 0, detection_delay_total = 0;
 static unsigned long long last_deadlock;
 
 static unsigned long long deadlocked_set(void)
@@ -150,35 +157,85 @@ static unsigned long long deadlocked_set(void)
     return set;
 }
 
+/* Work a victim loses: the cpu ticks it ran since it last (re)started. */
+static tick_t work_since_start(const pcb_t *p) { return p->cpu_time - p->lost_cpu; }
+
+/* Is p a better victim than v? highest-pid takes the largest pid; least-cpu
+ * takes the least work since the last start, the largest pid on ties. With
+ * the guard, a process rolled back fewer times always wins first, so a
+ * deadlock that keeps coming back does not pick the same process every time
+ * when it has a choice. */
+static bool better_victim(const pcb_t *p, const pcb_t *v, bool guard)
+{
+    if (!v) return true;
+    if (guard && p->rollbacks != v->rollbacks) return p->rollbacks < v->rollbacks;
+    if (!strcmp(cfg.deadlock_recovery, "least-cpu") && work_since_start(p) != work_since_start(v))
+        return work_since_start(p) < work_since_start(v);
+    return p->pid > v->pid;
+}
+
+/* A process in the deadlocked set that recovery may choose. */
+static bool candidate(const pcb_t *p, unsigned long long set)
+{
+    return (set & (1ULL << (p->pid - 1))) && p->state == P_WAITING && p->wait_reason == W_RES;
+}
+
+/* Choose the victim. Theme 8 guard (restart only, on unless --no-victim-guard):
+ *  1. The candidate that arrived first (lowest pid on ties) is never chosen
+ *     while there is another one. A restart keeps the arrival time, so the
+ *     oldest unfinished process is never rolled back and always progresses:
+ *     the system cannot livelock, and every process becomes the oldest one
+ *     in time, so none is restarted forever.
+ *  2. Among the others, fewer rollbacks first (see better_victim()).
+ * Rule 1 is needed with total rollback: rule 2 alone makes two processes
+ * that meet in every round restart each other in turn, and neither finishes. */
+static pcb_t *choose_victim(unsigned long long set, bool guard)
+{
+    pcb_t *oldest = NULL, *victim = NULL;
+    if (guard)
+        for (int i = 0; i < nprocs; i++)
+            if (candidate(&procs[i], set) && (!oldest || procs[i].arrival < oldest->arrival))
+                oldest = &procs[i];
+    for (int i = 0; i < nprocs; i++)
+        if (&procs[i] != oldest && candidate(&procs[i], set) && better_victim(&procs[i], victim, guard))
+            victim = &procs[i];
+    return victim ? victim : oldest;
+}
+
 void deadlock_check(void)
 {
+    deadlock_checks++;
     for (;;) {
         unsigned long long set = deadlocked_set();
         if (!set) { last_deadlock = 0; return; }
         if (set != last_deadlock) {
+            tick_t formed = 0;
             printf("DEADLOCK t=%ld pids:", now);
             for (int pid = 1; pid <= nprocs; pid++)
-                if (set & (1ULL << (pid - 1))) printf(" %d", pid);
+                if (set & (1ULL << (pid - 1))) {
+                    printf(" %d", pid);
+                    if (res_blocked_at[pid] > formed) formed = res_blocked_at[pid];
+                }
             printf("\n");
+            deadlocks_found++;
+            detection_delay_total += now - formed;
         }
         last_deadlock = set;
         if (!cfg.deadlock_recovery || !strcmp(cfg.deadlock_recovery, "none")) return;
-        pcb_t *victim = NULL;
-        for (int i = 0; i < nprocs; i++) {
-            pcb_t *p = &procs[i];
-            if (!(set & (1ULL << (p->pid - 1))) || p->state != P_WAITING ||
-                p->wait_reason != W_RES) continue;
-            if (!victim || (!strcmp(cfg.deadlock_recovery, "least-cpu") &&
-                p->cpu_time < victim->cpu_time) ||
-                ((!strcmp(cfg.deadlock_recovery, "highest-pid") ||
-                  p->cpu_time == victim->cpu_time) && p->pid > victim->pid)) victim = p;
-        }
+        bool restart = cfg.deadlock_action && !strcmp(cfg.deadlock_action, "restart");
+        pcb_t *victim = choose_victim(set, restart && cfg.victim_guard);
         if (!victim) return;
-        printf("RECOVERY t=%ld policy=%s victim=%d lost_cpu=%ld\n", now,
-               cfg.deadlock_recovery, victim->pid, victim->cpu_time);
-        recovery_lost_cpu += victim->cpu_time;
+        tick_t lost = work_since_start(victim);
+        if (restart)
+            printf("RECOVERY t=%ld policy=%s victim=%d lost_cpu=%ld action=restart rollbacks=%d\n",
+                   now, cfg.deadlock_recovery, victim->pid, lost, victim->rollbacks + 1);
+        else
+            printf("RECOVERY t=%ld policy=%s victim=%d lost_cpu=%ld\n", now,
+                   cfg.deadlock_recovery, victim->pid, lost);
+        recovery_lost_cpu += lost;
         deadlock_recoveries++;
-        kernel_abort(victim);
-        /* Re-evaluate: one abort need not break several independent cycles. */
+        if (restart) kernel_restart(victim);
+        else         kernel_abort(victim);
+        /* Re-evaluate: one victim need not break several independent cycles. */
     }
 }

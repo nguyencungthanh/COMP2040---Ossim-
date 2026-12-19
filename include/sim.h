@@ -43,6 +43,8 @@ typedef struct config {
     tick_t      max_ticks;       /* stop after this many ticks */
     int         deadlock_interval; /* call deadlock_check() every N ticks, 0 = never */
     const char *deadlock_recovery; /* none, highest-pid, least-cpu */
+    const char *deadlock_action;   /* theme 8: kill (default) or restart the victim */
+    bool        victim_guard;      /* restart: prefer the victim rolled back least often */
     bool        paging;          /* false: every reference is a hit */
     bool        trace;           /* --trace */
     bool        gantt;           /* --gantt */
