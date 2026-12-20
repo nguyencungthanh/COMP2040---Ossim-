@@ -1,4 +1,17 @@
-/* Global FIFO, LRU and second-chance Clock page replacement. */
+/* Global FIFO, LRU and second-chance Clock page replacement.
+ *
+ * Rules shared by every policy (the hand checks in tests/run.sh and
+ * tests/mem_edges.c depend on them):
+ *   - A fault takes the free frame with the lowest index. A victim is chosen
+ *     only when no frame is free, so the Clock hand does not move while
+ *     memory is filling up.
+ *   - The faulting page reserves its frame at once: loading, reference bit
+ *     clear. A loading frame is never a victim.
+ *   - mem_install() counts the reference that caused the fault: loaded_at and
+ *     last_used become the install tick and the reference bit is set.
+ *   - A hit sets last_used to the current tick and sets the reference bit,
+ *     under every policy.
+ */
 #include <string.h>
 #include "mem.h"
 
@@ -25,8 +38,11 @@ static void fifo_on_install(int f) { frames[f].loaded_at = now; }
 
 static replacer_t rep_fifo = { "fifo", fifo_init, fifo_victim, fifo_on_hit, fifo_on_install };
 
-/* LRU: the generic access/install paths maintain last_used. Frame index
- * breaks timestamp ties, making simultaneous installs deterministic. */
+/* LRU: evict the page referenced longest ago (smallest last_used).
+ * mem_access() and mem_install() keep last_used current, so LRU needs no
+ * hooks of its own. Two frames share a last_used when one page is installed
+ * and another is hit in the same tick; the scan replaces its choice only on
+ * a strictly older time, so the lower frame index is evicted. */
 static void lru_init(void) {}
 static int lru_victim(void)
 {
@@ -39,8 +55,14 @@ static int lru_victim(void)
 }
 static replacer_t rep_lru = { "lru", lru_init, lru_victim, fifo_on_hit, fifo_on_hit };
 
-/* Clock skips loading frames; two passes suffice to clear all reference
- * bits and find an eligible victim. The hand advances past the victim. */
+/* Clock (second chance). The hand starts at frame 0 when the policy is
+ * selected. Moving from the hand: a loading frame is skipped untouched; a
+ * frame whose reference bit is set loses the bit and is skipped (its second
+ * chance); the first frame with the bit clear is the victim, and the hand
+ * stops on the frame after it. If every eligible frame had its bit set, the
+ * first lap clears them all and the first eligible frame from the old hand
+ * position is evicted, so 2 * nframes steps always suffice. -1 means every
+ * frame is loading; the kernel does not ask then (see mem.h). */
 static int clock_hand;
 static void clock_init(void) { clock_hand = 0; }
 static int clock_victim(void)

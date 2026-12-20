@@ -1,6 +1,9 @@
-# Three frames; hand starts0. Refs0,1,2 fill all; 0 hits.
-# 3 clears all referenced bits and evicts0; 1 hits; 4 evicts2;
-# 1 hits; 2 clears all bits then evicts3; 3 evicts1: 7 faults total.
+# Three frames; the hand starts at frame 0. Refs 0,1,2 fill all; 0 hits.
+# 3 clears all referenced bits and evicts 0; 1 hits; 4 evicts 2 (1 keeps
+# its second chance); 1 hits; 2 clears all bits then evicts 3; 3 evicts 1:
+# 7 faults total.
+# FIFO: 8 faults (4 evicts 1 right after its hit, so 1 faults again).
+# LRU: 8 faults (3 evicts 1, 1 evicts 2, 4 evicts 0, 2 evicts 3, 3 evicts 4).
 process Clock arrive=0 pages=5
     cpu 10 refs=0,1,2,0,3,1,4,1,2,3
 end
