@@ -1,4 +1,16 @@
-/* Single-disk FCFS, SSTF, SCAN and C-LOOK scheduling. */
+/* Single-disk FCFS, SSTF, SCAN and C-LOOK scheduling.
+ *
+ * The pending array is in submission order. A policy returns an index into
+ * it, and strict comparisons keep the earliest request when distances or
+ * cylinders tie.
+ *
+ * SSTF ignores direction and takes the request closest to the head. SCAN
+ * serves requests at or ahead of the head in the current direction, then
+ * reports the disk edge in via[0] and reverses; the trip to the edge is real
+ * movement. C-LOOK serves requests ahead in the current direction, then
+ * wraps straight to the extreme request on the other side without visiting
+ * an edge, and keeps its direction; the jump is counted as real movement.
+ */
 #include <stdlib.h>
 #include <string.h>
 #include "disk.h"
@@ -37,6 +49,8 @@ static int sstf_pick(const dreq_t *p, int n, int h, int *dir, int via[2])
 }
 static disk_sched_t ds_sstf = { "sstf", fcfs_init, sstf_pick };
 
+/* Nearest request at or ahead of the head in direction dir (+1 up, -1 down),
+ * or -1 if every pending request lies behind the head. */
 static int directional_pick(const dreq_t *p, int n, int h, int dir)
 {
     int best = -1;
@@ -47,6 +61,8 @@ static int directional_pick(const dreq_t *p, int n, int h, int dir)
     }
     return best;
 }
+/* SCAN reports the edge through via[0] before reversing, so disk_kick()
+ * counts the trip to the edge and the return trip as head movement. */
 static int scan_pick(const dreq_t *p, int n, int h, int *dir, int via[2])
 {
     int best = directional_pick(p, n, h, *dir);
@@ -62,7 +78,8 @@ static int clook_pick(const dreq_t *p, int n, int h, int *dir, int via[2])
     (void)via;
     int best = directional_pick(p, n, h, *dir);
     if (best >= 0) return best;
-    /* Wrap to the opposite extreme request; the jump is real movement. */
+    /* Wrap to the opposite extreme request in the current direction.
+     * No edge waypoint is used and the jump is real movement. */
     best = 0;
     for (int i = 1; i < n; i++)
         if ((*dir > 0 && p[i].cylinder < p[best].cylinder) ||

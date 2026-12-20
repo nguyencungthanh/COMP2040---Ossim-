@@ -3,11 +3,14 @@
 # 200 cylinders. One process per request so that they are submitted together,
 # in this order (FCFS serves them in file order).
 # Expected total head movement:
-#   FCFS 640 | SSTF 236 | SCAN (moving down first) 236 | C-SCAN 382 | C-LOOK 322
+#   FCFS 640 | SSTF 236 | SCAN (moving down first) 236 | SCAN (up first) 331
+#   C-SCAN 382 | C-LOOK (moving up first) 322 | C-LOOK (down first) 326
 # Run with --no-paging so the only disk traffic is these eight requests:
 #   ./ossim workloads/disk_textbook.txt --no-paging --head 53 --disk fcfs
 #   ./ossim workloads/disk_textbook.txt --no-paging --head 53 --direction down --disk scan
+#   ./ossim workloads/disk_textbook.txt --no-paging --head 53 --direction up --disk scan
 #   ./ossim workloads/disk_textbook.txt --no-paging --head 53 --direction up --disk clook
+#   ./ossim workloads/disk_textbook.txt --no-paging --head 53 --direction down --disk clook
 
 process r98  arrive=0 pages=1
     disk 98
