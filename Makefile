@@ -19,6 +19,11 @@ build:
 build/policy_edges: tests/policy_edges.c $(filter-out build/main.o,$(OBJ))
 	$(CC) $(CFLAGS) -o $@ $^
 
+# Paging edge checks; an extra prerequisite of test (its recipe is below).
+build/mem_edges: tests/mem_edges.c $(filter-out build/main.o,$(OBJ))
+	$(CC) $(CFLAGS) -o $@ $^
+test: build/mem_edges
+
 build/deadlock_snapshot: tests/deadlock_snapshot.c src/sync.c src/process.c src/queue.c src/util.c | build
 	$(CC) $(CFLAGS) -o $@ $^
 

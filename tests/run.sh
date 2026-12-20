@@ -61,6 +61,7 @@ check "Paging: LRU, 3 frames -> 12 faults (textbook Sec. 10.4.4)" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace lru" "page_faults=12"
 check "Clock hand case: 3 frames, 7 faults" \
       "$BIN workloads/clock_hand.txt --frames 3 --replace clock" "page_faults=7"
+if ./build/mem_edges; then pass=$((pass + 4)); else fail=1; fi
 
 check "Disk: SSTF, head 53 -> 236" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --disk sstf" "head_movement=236"
