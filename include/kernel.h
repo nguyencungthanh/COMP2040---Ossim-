@@ -12,6 +12,9 @@
  * kernel_abort(p)        kill p to break a deadlock (p must be blocked on a
  *                        semaphore or resource). Use it in deadlock_check()
  *                        if you recover by killing a victim.
+ * kernel_restart(p)      theme 8: roll p back to its first op to break a
+ *                        deadlock. It gives back what it holds, and arrives
+ *                        again at the next tick (same rule as kernel_abort).
  */
 #ifndef OSSIM_KERNEL_H
 #define OSSIM_KERNEL_H
@@ -23,6 +26,7 @@ void kernel_make_ready(pcb_t *p);
 void kernel_advance(pcb_t *p);
 void kernel_run(void);
 void kernel_abort(pcb_t *p);
+void kernel_restart(pcb_t *p);
 
 /* For metrics.c and the trace. Do not change these from outside kernel.c. */
 extern pcb_t *running;

@@ -137,6 +137,44 @@ check "Textbook recovery least-cpu chooses pid 3 with 2 lost ticks" \
       "./build/deadlock_recovery least-cpu" "victim=3 lost_cpu=2"
 check "Textbook detection safe then deadlocked vector snapshots" \
       "./build/deadlock_snapshot" "DEADLOCK t=5 pids: 2 3 4 5"
+# --- theme 8: restart (total rollback) and the victim guard ----------------
+fails() {   # fails <description> <command>: the command must exit with an error
+    if $2 >/dev/null 2>&1; then
+        echo "FAIL  $1 (command succeeded)"; fail=1
+    else
+        echo "PASS  $1"; pass=$((pass + 1))
+    fi
+}
+# Hand schedule in workloads/deadlock.txt: B is rolled back at t=15 (loses 4),
+# arrives again at 16 behind A, runs 18-23 alone. Finish A=18 B=24 C=15,
+# waiting 8/9/9, response 0/3/2, deadlock formed at 12 (A blocks) -> delay 3.
+RESTART="$BIN workloads/deadlock.txt --sched rr --quantum 2 --no-paging --deadlock-every 5 --deadlock-recovery highest-pid --deadlock-action restart"
+check "Restart: B rolled back once, all 3 finish" "$RESTART" "ticks=24 finished=3/3 aborted=0"
+check "Restart: hand averages T/W/R=18.67/8.67/1.67" "$RESTART" \
+      "avg_turnaround=18.67 avg_waiting=8.67 avg_response=1.67"
+check "Restart: B loses its 4 cpu ticks" "$RESTART" \
+      "victim=2 lost_cpu=4 action=restart rollbacks=1"
+check "Restart: 4 checks, 1 deadlock, detected 3 ticks after it formed" "$RESTART" \
+      "deadlock_checks=4 deadlocks=1 avg_detection_delay=3.00"
+for p in highest-pid least-cpu; do
+    for g in on off; do
+        check "Textbook restart $p, guard $g (deadlock_restart.c)" \
+              "./build/deadlock_restart $p $g" "PASS deadlock_restart $p guard=$g"
+    done
+done
+GUARD="$BIN workloads/deadlock_guard.txt --sched rr --quantum 2 --no-paging --deadlock-every 1 --deadlock-recovery highest-pid --deadlock-action restart"
+check "Guard: second rollback goes to B, not C again" "$GUARD" \
+      "RECOVERY t=19 policy=highest-pid victim=2 lost_cpu=7 action=restart rollbacks=1"
+check "Guard: no process rolled back twice" "$GUARD" "rollbacks=2 max_rollbacks=1 victim_guard=on"
+check "No guard: C rolled back both times" "$GUARD --no-victim-guard" \
+      "RECOVERY t=19 policy=highest-pid victim=3 lost_cpu=3 action=restart rollbacks=2"
+check "Kill is still the default action" \
+      "$BIN workloads/deadlock.txt --sched rr --quantum 2 --no-paging --deadlock-every 5 --deadlock-recovery highest-pid --deadlock-action kill" \
+      "finished=2/3 aborted=1"
+fails "--deadlock-action must be kill or restart" "$BIN workloads/deadlock.txt --deadlock-every 5 --deadlock-recovery highest-pid --deadlock-action bad"
+fails "--deadlock-action restart needs a victim policy" "$BIN workloads/deadlock.txt --deadlock-every 5 --deadlock-action restart"
+fails "--no-victim-guard needs restart" "$BIN workloads/deadlock.txt --deadlock-every 5 --deadlock-recovery highest-pid --no-victim-guard"
+
 if ./build/policy_edges; then pass=$((pass + 7)); else fail=1; fi
 if python3 tests/regression.py; then pass=$((pass + 1)); else fail=1; fi
 

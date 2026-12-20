@@ -6,6 +6,7 @@
 #include "kernel.h"
 void kernel_advance(pcb_t *p) { (void)p; }
 void kernel_abort(pcb_t *p) { (void)p; die("unexpected recovery in snapshot"); }
+void kernel_restart(pcb_t *p) { (void)p; die("unexpected recovery in snapshot"); }
 int main(void)
 {
     const int allocation[5][3] = {

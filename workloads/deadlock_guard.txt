@@ -1,0 +1,63 @@
+# Theme 8: a three-process cycle (A: R1->R2, B: R2->R3, C: R3->R1) that
+# forms again after a total rollback, for the victim guard. Each process
+# does its critical section twice. Run with
+#   --sched rr --quantum 2 --no-paging --deadlock-every 1
+#   --deadlock-recovery highest-pid --deadlock-action restart
+# t=8: the cycle {1,2,3} forms. Nobody was rolled back yet and A (pid 1)
+#   arrived first, so the highest pid C (pid 3) is rolled back (loses 3).
+#   C starts again and waits for R3 behind B.
+# t=19: the cycle {1,2,3} forms again in the second round.
+#   guard on : C has 1 rollback, B has 0 -> B (pid 2), loses 7.
+#              34 ticks, recovery_lost_cpu=10, max_rollbacks=1
+#   --no-victim-guard: highest pid -> C (pid 3) again, loses 3.
+#              30 ticks, recovery_lost_cpu=6, max_rollbacks=2
+# The guard spreads the rollbacks but here loses more work.
+
+resource R1 1
+resource R2 1
+resource R3 1
+
+process A arrive=0 pages=1
+    acquire R1
+    cpu 3
+    acquire R2
+    cpu 1
+    release R2
+    release R1
+    acquire R1
+    cpu 3
+    acquire R2
+    cpu 1
+    release R2
+    release R1
+end
+
+process B arrive=0 pages=1
+    acquire R2
+    cpu 3
+    acquire R3
+    cpu 1
+    release R3
+    release R2
+    acquire R2
+    cpu 3
+    acquire R3
+    cpu 1
+    release R3
+    release R2
+end
+
+process C arrive=0 pages=1
+    acquire R3
+    cpu 3
+    acquire R1
+    cpu 1
+    release R1
+    release R3
+    acquire R3
+    cpu 3
+    acquire R1
+    cpu 1
+    release R1
+    release R3
+end

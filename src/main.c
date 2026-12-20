@@ -34,6 +34,8 @@ static void usage(void)
            "  --max-ticks N       stop after N ticks                        (default %d)\n"
            "  --deadlock-every N  run deadlock_check() every N ticks        (default 0=off)\n"
            "  --deadlock-recovery POLICY none | highest-pid | least-cpu       (default none)\n"
+           "  --deadlock-action ACT kill | restart: what recovery does to the victim (default kill)\n"
+           "  --no-victim-guard   restart: allow the same victim every time (experiments only)\n"
            "  --no-paging         disable demand paging (no page faults)\n"
            "  --trace             print every state change\n"
            "  --gantt             print the compressed CPU timeline\n"
@@ -66,6 +68,7 @@ int main(int argc, char **argv)
         .disk_name = "fcfs", .cylinders = 200, .head = 0, .direction = +1,
         .seek_cost = 1, .seek_speed = 10, .transfer_cost = 1,
         .max_ticks = MAX_TICKS_DEF, .deadlock_interval = 0, .deadlock_recovery = "none",
+        .deadlock_action = "kill", .victim_guard = true,
         .paging = true, .trace = false, .gantt = false, .csv_path = NULL,
     };
 
@@ -91,6 +94,8 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--max-ticks"))      cfg.max_ticks = need_int(argc, argv, &i);
         else if (!strcmp(a, "--deadlock-every")) cfg.deadlock_interval = need_int(argc, argv, &i);
         else if (!strcmp(a, "--deadlock-recovery")) cfg.deadlock_recovery = need_str(argc, argv, &i);
+        else if (!strcmp(a, "--deadlock-action")) cfg.deadlock_action = need_str(argc, argv, &i);
+        else if (!strcmp(a, "--no-victim-guard"))  cfg.victim_guard = false;
         else if (!strcmp(a, "--no-paging"))      cfg.paging = false;
         else if (!strcmp(a, "--trace"))          cfg.trace = true;
         else if (!strcmp(a, "--gantt"))          cfg.gantt = true;
@@ -110,6 +115,12 @@ int main(int argc, char **argv)
         die("--deadlock-recovery must be none, highest-pid or least-cpu");
     if (strcmp(cfg.deadlock_recovery, "none") && cfg.deadlock_interval == 0)
         die("--deadlock-recovery needs --deadlock-every > 0");
+    if (strcmp(cfg.deadlock_action, "kill") && strcmp(cfg.deadlock_action, "restart"))
+        die("--deadlock-action must be kill or restart");
+    if (!strcmp(cfg.deadlock_action, "restart") && !strcmp(cfg.deadlock_recovery, "none"))
+        die("--deadlock-action restart needs --deadlock-recovery highest-pid or least-cpu");
+    if (!cfg.victim_guard && strcmp(cfg.deadlock_action, "restart"))
+        die("--no-victim-guard only applies to --deadlock-action restart");
 
     workload_load(cfg.workload_path);
     event_init();
