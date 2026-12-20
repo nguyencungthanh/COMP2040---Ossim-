@@ -74,6 +74,16 @@ int main(void)
     assert(via[0] == -1 && dir == -1);
     puts("PASS  disk tie, SCAN edge and downward C-LOOK wrap");
 
+    /* Both SCAN edges and both C-LOOK wrap directions: only SCAN reports an
+     * edge through via[] and turns the head around. */
+    dir = -1; via[0] = -1;
+    disk_select_sched("scan"); assert(disk_sched->pick(requests, 3, 20, &dir, via) == 0);
+    assert(via[0] == 0 && dir == 1);
+    dir = 1; via[0] = -1;
+    disk_select_sched("clook"); assert(disk_sched->pick(requests, 3, 70, &dir, via) == 0);
+    assert(via[0] == -1 && dir == 1);
+    puts("PASS  SCAN downward edge and upward C-LOOK wrap");
+
     /* Removing an aborting FIFO head must wake a follower even when the
      * victim held none of that resource. */
     setup(); nres = 0; nsems = 0;
