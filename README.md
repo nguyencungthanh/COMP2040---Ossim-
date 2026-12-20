@@ -54,6 +54,12 @@ CPU ticks and completion at time 4. For hand scheduler comparisons use
 * **Paging:** FIFO (provided), LRU by `last_used`, and second-chance Clock with
   a persistent hand initially at frame 0. Loading frames cannot be victims;
   LRU timestamp ties use the smaller frame index. Clock advances past a victim.
+  A fault takes the lowest free frame first, so the hand moves only when a
+  victim is needed. An installed or hit page has its reference bit set; a
+  loading page has it clear. Hand-checked counts: Clock gives 14 faults on the
+  textbook string with 3 frames (traced in `workloads/paging_p1.txt`), and on
+  the Belady string FIFO and Clock go from 9 to 10 faults with a fourth frame
+  while LRU goes from 10 to 8. `tests/mem_edges.c` checks the tie and hand rules.
 * **Disk:** FCFS (provided), SSTF, SCAN with an edge waypoint before reversal,
   and C-LOOK with real movement counted during wrapping. Equal choices retain
   request submission order. Both up/down directions work. C-LOOK does not visit
