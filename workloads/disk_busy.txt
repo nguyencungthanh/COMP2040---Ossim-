@@ -1,0 +1,13 @@
+# SCAN starting at 50 and moving up, on cylinders 0..199.
+# 80 starts at t=0 and finishes at t=4. 55 and 95 arrive while it is active.
+# The service order is 80, 95, 55; the path goes via 199 before visiting 55.
+# Movement: 30 + 15 + 104 + 144 = 293 cylinders.
+process first arrive=0 pages=1
+    disk 80
+end
+process behind arrive=1 pages=1
+    disk 55
+end
+process ahead arrive=2 pages=1
+    disk 95
+end

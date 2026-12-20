@@ -42,7 +42,7 @@ def run(cmd, *, expect=None, allow_warning=False, must_unfinish=False):
 
 def generate(args, path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = ["python3", "tools/generate_workload.py"] + args + ["--output", str(path.relative_to(ROOT))]
+    cmd = ["python3", "gen/generate_workload.py"] + args + ["--output", str(path.relative_to(ROOT))]
     p = subprocess.run(cmd, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if p.returncode:
         raise RuntimeError("generator failed (%d): %s\n%s" % (p.returncode, " ".join(cmd), p.stdout))

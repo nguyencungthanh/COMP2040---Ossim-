@@ -2,16 +2,15 @@
 /*
 !/.gitignore
 !/Makefile
-!/README.md
 !/src/
 !/include/
 !/tests/
 !/workloads/
 !/tools/
+!/gen/
 
 # Only simulator tools belong in the code repository.
 /tools/*
-!/tools/generate_workload.py
 !/tools/validate_integration.py
 !/tools/run_experiments.py
 

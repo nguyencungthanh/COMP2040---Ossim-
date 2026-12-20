@@ -103,6 +103,10 @@ check "Disk: SCAN moving up, head 53 -> 331" \
 check "Disk: C-LOOK moving down, head 53 -> 326" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction down --disk clook" "head_movement=326"
 
+check "Disk: busy SCAN, service 80/95/55 -> 293 cylinders" \
+      "$BIN workloads/disk_busy.txt --no-paging --head 50 --direction up --disk scan" \
+      "head_movement=293"
+
 # Four-process handwritten CPU schedules; see workloads/scheduler_hand.txt.
 check "SJF hand case W/R/T=5.50/5.50/9.25" \
       "$BIN workloads/scheduler_hand.txt --sched sjf --quantum 2 --no-paging" \
@@ -138,7 +142,7 @@ check "Textbook recovery least-cpu chooses pid 3 with 2 lost ticks" \
 check "Textbook detection safe then deadlocked vector snapshots" \
       "./build/deadlock_snapshot" "DEADLOCK t=5 pids: 2 3 4 5"
 if ./build/policy_edges; then pass=$((pass + 7)); else fail=1; fi
-if python3 tests/regression.py; then pass=$((pass + 1)); else fail=1; fi
+if python3 tests/regression.py; then pass=$((pass + 2)); else fail=1; fi
 
 echo "---"
 echo "$pass passed, $skip skipped, $([ $fail = 0 ] && echo 0 || echo some) failed"

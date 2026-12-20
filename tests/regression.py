@@ -68,12 +68,13 @@ with tempfile.TemporaryDirectory(prefix='ossim-tests-') as tmp:
                            for start, end, chosen in
                            re.findall(r'\[(\d+)-(\d+)\] (P\d+|idle)', out)]
         assert actual_schedule == [tuple(span) for span in schedule], policy
-    generator = ['python3', 'tools/generate_workload.py', '--seed', '73',
+    generator = ['python3', 'gen/generate_workload.py',
                  '--processes', '3', '--bursts', '3', '--burst-min', '2',
                  '--burst-max', '4', '--pages', '4', '--hot-pages', '2',
                  '--arrival-max', '5', '--disk-probability', '1']
-    for pattern in ('random', 'local', 'sequential'):
-        args = generator + ['--disk-pattern', pattern]
+    patterns = ('random', 'local', 'sequential')
+    for pattern in patterns:
+        args = generator + ['--seed', '73', '--disk-pattern', pattern]
         first = run(*args)
         assert first == run(*args), 'generator reproducibility'
         path = tmp / f'generated_{pattern}.txt'
@@ -82,6 +83,18 @@ with tempfile.TemporaryDirectory(prefix='ossim-tests-') as tmp:
             out = run('./ossim', str(path), '--sched', 'mlfq', '--quantum', '2',
                       '--frames', '5', '--replace', 'clock', '--disk', disk)
             assert 'finished=3/3' in out and 'WARNING' not in out
+    seed_input = tmp / 'generated_seed.txt'
+    for seed in range(100):
+        pattern = patterns[seed % len(patterns)]
+        args = generator + ['--seed', str(seed), '--disk-pattern', pattern]
+        workload = run(*args)
+        assert workload == run(*args), (seed, pattern, 'generator reproducibility')
+        seed_input.write_text(workload, encoding='ascii')
+        out = run('./ossim', str(seed_input), '--sched', 'mlfq', '--quantum', '2',
+                  '--frames', '5', '--replace', 'clock', '--disk', 'scan')
+        assert 'finished=3/3' in out and 'WARNING' not in out, (seed, pattern)
+    print('PASS  generator: 100 reproducible seeds, 300/300 processes finished')
+
     for policy in hand:
         for replace in ('fifo', 'lru', 'clock'):
             out = run('./ossim', 'workloads/producer_consumer.txt', '--sched', policy,
@@ -89,7 +102,7 @@ with tempfile.TemporaryDirectory(prefix='ossim-tests-') as tmp:
             assert 'finished=2/2' in out, (policy, replace)
     for args in (['--processes','0'], ['--bursts','44'], ['--pages','2','--hot-pages','3'],
                  ['--burst-max','513'], ['--locality','1.1'], ['--io-probability','nan']):
-        assert subprocess.run(['python3', 'tools/generate_workload.py'] + args,
+        assert subprocess.run(['python3', 'gen/generate_workload.py'] + args,
                               capture_output=True).returncode != 0
     for args in (['--quantum','0'], ['--deadlock-every','-1'],
                  ['--deadlock-recovery','bad'], ['--deadlock-recovery','least-cpu']):
