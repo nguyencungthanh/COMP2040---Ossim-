@@ -1,6 +1,17 @@
 # Single process with the textbook reference string (Sec. 10.4.2):
 #   7,0,1,2,0,3,0,4,2,3,0,3,0,3,2,1,2,0,1,7,0,1
 # Expected page faults with 3 frames: FIFO 15, LRU 12, Optimal 9.
+# With 4 frames: FIFO 10, LRU 8.
+#
+# Clock with 3 frames, hand at frame 0; an installed page has its bit set.
+#   7,0,1 fill frames 0-2.
+#   2: clears all bits, evicts 7 (frame 0)    3: 0 kept, evicts 1 (frame 2)
+#   4: clears all bits, evicts 2 (frame 0)    2: evicts 0 (frame 1)
+#   0: clears all bits, evicts 3 (frame 2)    3: evicts 4 (frame 0)
+#   1: clears all bits, evicts 2 (frame 1)    2: evicts 0 (frame 2)
+#   0: evicts 3 (frame 0)                     7: clears all bits, evicts 1 (frame 1)
+#   1: evicts 2 (frame 2)
+#   3 + 11 = 14 faults. Clock with 4 frames: 9 faults.
 # Used by tests/run.sh to validate the replacement policies.
 
 process P1 arrive=0 pages=8

@@ -61,6 +61,35 @@ check "Paging: LRU, 3 frames -> 12 faults (textbook Sec. 10.4.4)" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace lru" "page_faults=12"
 check "Clock hand case: 3 frames, 7 faults" \
       "$BIN workloads/clock_hand.txt --frames 3 --replace clock" "page_faults=7"
+check "Clock hand case under FIFO: 8 faults (Clock's second chance saves one)" \
+      "$BIN workloads/clock_hand.txt --frames 3 --replace fifo" "page_faults=8"
+check "Clock hand case under LRU: 8 faults" \
+      "$BIN workloads/clock_hand.txt --frames 3 --replace lru" "page_faults=8"
+
+# Textbook string with 4 frames, and Clock traced by hand in paging_p1.txt.
+check "Paging: FIFO, 4 frames -> 10 faults" \
+      "$BIN workloads/paging_p1.txt --frames 4 --replace fifo" "page_faults=10"
+check "Paging: LRU, 4 frames -> 8 faults" \
+      "$BIN workloads/paging_p1.txt --frames 4 --replace lru" "page_faults=8"
+check "Paging: Clock, 3 frames -> 14 faults" \
+      "$BIN workloads/paging_p1.txt --frames 3 --replace clock" "page_faults=14"
+check "Paging: Clock, 4 frames -> 9 faults" \
+      "$BIN workloads/paging_p1.txt --frames 4 --replace clock" "page_faults=9"
+
+# Belady's anomaly: FIFO and Clock fault more with 4 frames than with 3;
+# LRU is a stack algorithm, so a fourth frame cannot add faults.
+check "Belady: FIFO, 3 frames -> 9 faults" \
+      "$BIN workloads/belady.txt --frames 3 --replace fifo" "page_faults=9"
+check "Belady: FIFO, 4 frames -> 10 faults (anomaly)" \
+      "$BIN workloads/belady.txt --frames 4 --replace fifo" "page_faults=10"
+check "Belady: LRU, 3 frames -> 10 faults" \
+      "$BIN workloads/belady.txt --frames 3 --replace lru" "page_faults=10"
+check "Belady: LRU, 4 frames -> 8 faults (no anomaly)" \
+      "$BIN workloads/belady.txt --frames 4 --replace lru" "page_faults=8"
+check "Belady: Clock, 3 frames -> 9 faults" \
+      "$BIN workloads/belady.txt --frames 3 --replace clock" "page_faults=9"
+check "Belady: Clock, 4 frames -> 10 faults (anomaly)" \
+      "$BIN workloads/belady.txt --frames 4 --replace clock" "page_faults=10"
 if ./build/mem_edges; then pass=$((pass + 4)); else fail=1; fi
 
 check "Disk: SSTF, head 53 -> 236" \
