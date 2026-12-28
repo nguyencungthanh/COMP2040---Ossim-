@@ -24,6 +24,7 @@
 #define MAX_DISK_REQ   1024    /* requests waiting for the disk */
 #define MAX_EVENTS     8192
 #define MAX_TICKS_DEF  100000  /* default --max-ticks, stops runs that never end */
+#define ROLLBACK_WEIGHT_DEF 4  /* default --rollback-weight */
 
 typedef long tick_t;
 
@@ -43,7 +44,8 @@ typedef struct config {
     tick_t      max_ticks;       /* stop after this many ticks */
     int         deadlock_interval; /* call deadlock_check() every N ticks, 0 = never */
     int         detect_cost;     /* cpu ticks the kernel spends on each deadlock_check() */
-    const char *deadlock_recovery; /* none, highest-pid, least-cpu */
+    const char *deadlock_recovery; /* none, highest-pid, least-cpu, min-cost */
+    int         rollback_weight;   /* min-cost: cpu ticks that one earlier rollback counts as */
     const char *deadlock_action;   /* theme 8: kill (default) or restart the victim */
     bool        victim_guard;      /* restart: prefer the victim rolled back least often */
     bool        paging;          /* false: every reference is a hit */

@@ -35,11 +35,13 @@ RUNS = [
      GUARD + " --deadlock-every 1 --deadlock-recovery highest-pid --deadlock-action restart --no-victim-guard"),
     ("7. Repeated deadlock with the guard", "The second rollback goes to B, because C was already rolled back once.",
      GUARD + " --deadlock-every 1 --deadlock-recovery highest-pid --deadlock-action restart"),
-    ("8. Semaphores: producer and consumer", "The consumer blocks on `full` until the producer has put an item in the buffer.",
+    ("8. Repeated deadlock, min-cost victim", "An earlier rollback counts as 4 ticks. At t=19 B and C cost the same (7), so the larger pid C is chosen and less work is lost than in run 7.",
+     GUARD + " --deadlock-every 1 --deadlock-recovery min-cost --deadlock-action restart"),
+    ("9. Semaphores: producer and consumer", "The consumer blocks on `full` until the producer has put an item in the buffer.",
      "workloads/producer_consumer.txt --sched rr --quantum 2 --no-paging"),
-    ("9. Scheduling with I/O: MLFQ", "Six processes with CPU bursts and I/O.",
+    ("10. Scheduling with I/O: MLFQ", "Six processes with CPU bursts and I/O.",
      "workloads/arrivals.txt --sched mlfq --quantum 2 --no-paging"),
-    ("10. Paging, disk and a lock together", "Kernel ticks marked K are page faults; the process then waits for the disk.",
+    ("11. Paging, disk and a lock together", "Kernel ticks marked K are page faults; the process then waits for the disk.",
      "workloads/mixed.txt --sched rr --quantum 3 --frames 6"),
 ]
 

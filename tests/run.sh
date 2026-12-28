@@ -175,6 +175,23 @@ fails "--deadlock-action must be kill or restart" "$BIN workloads/deadlock.txt -
 fails "--deadlock-action restart needs a victim policy" "$BIN workloads/deadlock.txt --deadlock-every 5 --deadlock-action restart"
 fails "--no-victim-guard needs restart" "$BIN workloads/deadlock.txt --deadlock-every 5 --deadlock-recovery highest-pid --no-victim-guard"
 
+# --- min-cost victim: cost = cpu since the last start + weight * rollbacks ---
+# deadlock_guard.txt again. t=8: B and C have both run 3 ticks and A is the
+# oldest, so the largest pid C is rolled back. t=19: B has run 7 and was never
+# rolled back, cost 7; C has run 3 and was rolled back once, cost 3 + weight.
+# Weight 4 is a tie (largest pid: C), weight 5 makes B the cheaper victim.
+MINCOST="$BIN workloads/deadlock_guard.txt --sched rr --quantum 2 --no-paging --deadlock-every 1 --deadlock-recovery min-cost --deadlock-action restart"
+check "Min-cost: equal cost, largest pid C is rolled back" "$MINCOST --rollback-weight 4" \
+      "RECOVERY t=19 policy=min-cost victim=3 lost_cpu=3 action=restart rollbacks=2"
+check "Min-cost: weight 5 spares C, B is rolled back" "$MINCOST --rollback-weight 5" \
+      "RECOVERY t=19 policy=min-cost victim=2 lost_cpu=7 action=restart rollbacks=1"
+check "Min-cost: the default weight is 4" "$MINCOST" "victim=3 lost_cpu=3 action=restart rollbacks=2"
+check "Min-cost with kill chooses like least-cpu" \
+      "$BIN workloads/deadlock_three.txt --sched rr --quantum 2 --no-paging --deadlock-every 5 --deadlock-recovery min-cost" \
+      "policy=min-cost victim=1 lost_cpu=5"
+fails "--rollback-weight must be nonnegative" "$MINCOST --rollback-weight -1"
+fails "--rollback-weight needs min-cost" "$RESTART --rollback-weight 4"
+
 # --- detection cost ---------------------------------------------------------
 # Same run as RESTART, but each check costs 2 ticks (D). By hand:
 #   0-1 A, 2-3 C, 4-5 B, D 6-7, 8-9 A, 10 C, D 11-12, 13 C, 14-15 B (blocks on

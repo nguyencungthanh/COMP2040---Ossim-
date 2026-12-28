@@ -98,7 +98,7 @@ E4B_ARGS = ["--processes","8","--bursts","4","--burst-min","2","--burst-max","8"
             "--pages","4","--hot-pages","2","--resources","3","--resource-probability","0.6"]
 E4B_CONFIGS = [("kill","highest-pid","-"),("kill","least-cpu","-"),
                ("restart","highest-pid","on"),("restart","highest-pid","off"),
-               ("restart","least-cpu","on"),("restart","least-cpu","off")]
+               ("restart","least-cpu","on"),("restart","least-cpu","off"),("restart","min-cost","on")]
 
 
 def summarise(g):
@@ -145,11 +145,33 @@ def e4_cost(out, quick):
     return rows, summary, meta
 
 
+def e4_weight(out, quick):
+    """Theme 8: the weight of min-cost, on workloads that no other experiment uses."""
+    seeds = range(101, 106) if quick else range(101, 201)
+    weights = [0, 4] if quick else [0, 1, 2, 4, 8, 16, 32]
+    paths = {s: generate(E4B_ARGS + ["--seed", str(s)], out/"workloads"/("e4d_seed%d.txt" % s)) for s in seeds}
+    rows, summary = [], []
+    for guard in ("on", "off"):
+        for policy, weight in [("least-cpu", "-")] + [("min-cost", w) for w in weights]:
+            extra = (["--rollback-weight", str(weight)] if policy == "min-cost" else []) + (["--no-victim-guard"] if guard == "off" else [])
+            g = run_all([["./ossim", rel(paths[s]), "--sched", "rr", "--quantum", "2", "--no-paging", "--max-ticks", "20000",
+                          "--deadlock-every", "5", "--deadlock-recovery", policy, "--deadlock-action", "restart"] + extra for s in seeds])
+            for seed, row in zip(seeds, g):
+                row.update(experiment="e4d", seed=seed, policy=policy, weight=weight, guard=guard)
+            rows += g
+            summary.append(dict(policy=policy, weight=weight, guard=guard, **summarise(g)))
+    meta = ("%d other workloads from the E4b generator (seeds %d-%d), RR q=2, paging off, a check every 5 ticks, restart. min-cost chooses the "
+            "smallest cpu lost + weight * rollbacks. With the guard the oldest process is still never chosen; without it nothing is "
+            "protected. A stalled run is unfinished after 20000 ticks: means that include one mostly measure that limit."
+            % (len(seeds), seeds[0], seeds[-1]))
+    return rows, summary, meta
+
+
 def e4_generated(out, quick):
     """Theme 8 on generated workloads: interval x action x victim policy x guard."""
     seeds = range(1, 6) if quick else range(1, 31)
     intervals = [1, 20] if quick else [1, 2, 5, 10, 20, 40]
-    rows = []
+    cmds, keys = [], []
     for seed in seeds:
         path = generate(E4B_ARGS + ["--seed", str(seed)], out/"workloads"/("e4b_seed%d.txt" % seed))
         for interval in intervals:
@@ -157,16 +179,17 @@ def e4_generated(out, quick):
                 cmd = ["./ossim", rel(path), "--sched", "rr", "--quantum", "2", "--no-paging", "--max-ticks", "20000",
                        "--deadlock-every", str(interval), "--deadlock-recovery", policy, "--deadlock-action", action]
                 if guard == "off": cmd.append("--no-victim-guard")
-                row, _ = run(cmd, allow_warning=True)    # a stalled run is kept and counted, not dropped
-                row.update(experiment="e4b", seed=seed, interval=interval, action=action, policy=policy, guard=guard)
-                rows.append(row)
+                cmds.append(cmd)
+                keys.append(dict(experiment="e4b", seed=seed, interval=interval, action=action, policy=policy, guard=guard))
+    rows = run_all(cmds)
+    for row, key in zip(rows, keys): row.update(key)
     summary = []
     for interval in intervals:
         for action, policy, guard in E4B_CONFIGS:
             g = [r for r in rows if r["interval"] == interval and r["action"] == action and r["policy"] == policy and r["guard"] == guard]
             summary.append(dict(interval=interval, action=action, policy=policy, guard=guard, **summarise(g)))
     meta = ("%d generated workloads (seeds %d-%d; generator %s), RR q=2, paging off, max-ticks 20000; detection intervals %s; "
-            "actions kill/restart with highest-pid/least-cpu, restart with the victim guard on and off. "
+            "actions kill/restart with highest-pid/least-cpu, restart with the victim guard on and off, and restart with min-cost (default weight). "
             "checks is the number of deadlock_check() calls; lost %% is recovery_lost_cpu / cpu_busy; detection delay is weighted by the number of deadlocks; "
             "max rollbacks is the most rollbacks of one process in a run; stalled counts runs still unfinished at max-ticks."
             % (len(seeds), seeds[0], seeds[-1], " ".join(E4B_ARGS), "/".join(map(str, intervals))))
@@ -183,7 +206,7 @@ def main():
     invalid = selected - {"e1","e2","e3","e4","e5"}
     if invalid: ap.error("unknown experiment(s): " + ",".join(sorted(invalid)))
     # Remove only generated artifacts owned by this runner.
-    owned = ["e1_scheduler_io.csv","e1_tables.md","e2_quantum.csv","e2_tables.md","e3_frames.csv","e3_tables.md","e3_belady.csv","e4_theme.csv","e4_tables.md","e4b_generated.csv","e4b_summary.csv","e4c_detect_cost.csv","e4c_summary.csv","e5_disk.csv","e5_tables.md","README.md"]
+    owned = ["e1_scheduler_io.csv","e1_tables.md","e2_quantum.csv","e2_tables.md","e3_frames.csv","e3_tables.md","e3_belady.csv","e4_theme.csv","e4_tables.md","e4b_generated.csv","e4b_summary.csv","e4c_detect_cost.csv","e4c_summary.csv","e4d_rollback_weight.csv","e4d_summary.csv","e5_disk.csv","e5_tables.md","README.md"]
     for name in owned:
         f=out/name
         if f.exists(): f.unlink()
@@ -291,8 +314,11 @@ def main():
         crows, csummary, cmeta = e4_cost(out, ns.quick)
         save_csv(out/"e4c_detect_cost.csv",crows); save_csv(out/"e4c_summary.csv",csummary)
         lines += ["## Detection cost (E4c)", "", cmeta, "", md_table(["cost","interval","ticks","checks","detection CPU","deadlocks","detection delay","lost CPU","avg turnaround","stalled"], [[r[k] for k in ("cost","interval","ticks","checks","detection_cpu","deadlocks","detection_delay","lost_cpu","avg_turnaround","stalled")] for r in csummary]), ""]
+        wrows, wsummary, wmeta = e4_weight(out, ns.quick)
+        save_csv(out/"e4d_rollback_weight.csv",wrows); save_csv(out/"e4d_summary.csv",wsummary)
+        lines += ["## Weight of a rollback in min-cost (E4d)", "", wmeta, "", md_table(["guard","policy","weight","recoveries","lost CPU","max rollbacks (mean)","max rollbacks (worst)","avg turnaround","stalled"], [[r[k] for k in ("guard","policy","weight","recoveries","lost_cpu","max_rollbacks_mean","max_rollbacks_worst","avg_turnaround","stalled")] for r in wsummary]), ""]
         (out/"e4_tables.md").write_text("\n".join(lines))
-        docs += ["## E4 — Deadlock recovery", "", "Uses `workloads/deadlock_three.txt` and `workloads/deadlock.txt`, RR q=2, paging off, max-ticks 200. Formation tick is the final acquire-block trace tick from a detection-disabled run. Detection intervals are "+", ".join(map(str,intervals))+", recovery modes none/highest-pid/least-cpu, and actions kill/restart. `none` is intentionally unfinished and its WARNING is retained in parsed warning column; kill runs finish 2/3 processes and abort one victim, restart runs finish 3/3 after one rollback. Quick mode uses only three-process case and intervals 1/20. Delay is first detection tick minus formation tick. See `e4_theme.csv` and `e4_tables.md`.", "", "E4b: "+bmeta+" Per-run rows are in `e4b_generated.csv`, means per configuration in `e4b_summary.csv`.", "", "E4c: "+cmeta+" See `e4c_detect_cost.csv` and `e4c_summary.csv`.", ""]
+        docs += ["## E4 — Deadlock recovery", "", "Uses `workloads/deadlock_three.txt` and `workloads/deadlock.txt`, RR q=2, paging off, max-ticks 200. Formation tick is the final acquire-block trace tick from a detection-disabled run. Detection intervals are "+", ".join(map(str,intervals))+", recovery modes none/highest-pid/least-cpu, and actions kill/restart. `none` is intentionally unfinished and its WARNING is retained in parsed warning column; kill runs finish 2/3 processes and abort one victim, restart runs finish 3/3 after one rollback. Quick mode uses only three-process case and intervals 1/20. Delay is first detection tick minus formation tick. See `e4_theme.csv` and `e4_tables.md`.", "", "E4b: "+bmeta+" Per-run rows are in `e4b_generated.csv`, means per configuration in `e4b_summary.csv`.", "", "E4c: "+cmeta+" See `e4c_detect_cost.csv` and `e4c_summary.csv`.", "", "E4d: "+wmeta+" See `e4d_rollback_weight.csv` and `e4d_summary.csv`.", ""]
 
     if "e5" in selected:
         rows=[]

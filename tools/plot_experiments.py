@@ -158,11 +158,12 @@ def fig_e4(d):
             for guard, style in [("on", "-"), ("off", "--")]:
                 line(ax, pick(rows, policy=policy, guard=guard), "interval", m,
                      f"{policy}, guard {guard}", i, c, linestyle=style)
+        line(ax, pick(rows, policy="min-cost", guard="on"), "interval", m, "min-cost, guard on", 2, AQUA)
         ax.set_title(title)
         interval_axis(ax, rows)
     return finish(fig, "E4  Restart recovery: victim policy and guard",
                   "Means over %s generated workloads (middle: worst run). 8 processes, 3 resources, RR q=2, paging off." % rows[0]["runs"],
-                  axes[0].get_legend_handles_labels())
+                  axes[0].get_legend_handles_labels(), ncol=5)
 
 
 def fig_e4c(d):
@@ -186,6 +187,36 @@ def fig_e4c(d):
                   axes[0].get_legend_handles_labels())
 
 
+def fig_e4d(d):
+    rows = read(d / "e4d_summary.csv")
+    mc = pick(rows, policy="min-cost")
+    weights = sorted({int(r["weight"]) for r in mc})
+    fig, axes = plt.subplots(1, 3, figsize=(12, 4.6))
+    for ax, (m, title) in zip(axes, [("lost_cpu", "CPU ticks lost per run"),
+                                     ("max_rollbacks_mean", "Most rollbacks of one process, mean"),
+                                     ("stalled", "Runs that never finish, of %s" % mc[0]["runs"])]):
+        for guard, c, i in [("on", AQUA, 2), ("off", ORANGE, 1)]:
+            if guard == "off" and m != "stalled":
+                continue                    # its means are set by max-ticks once a run stalls
+            part = {int(r["weight"]): num(r, m) for r in pick(mc, guard=guard)}
+            ax.plot(range(len(weights)), [part[w] for w in weights], color=c, marker=MARKERS[i], clip_on=False,
+                    markeredgecolor="white", label=f"min-cost, guard {guard}")
+        if m != "stalled":
+            base = {g: num(pick(rows, policy="least-cpu", guard=g)[0], m) for g in ("on", "off")}
+            for guard, v in base.items():       # the label sits outside the band between the two
+                va, dy = ("bottom", 3) if v == max(base.values()) else ("top", -4)
+                ax.axhline(v, color=INK2, linewidth=1.5, linestyle=(0, (4, 3)), zorder=1)
+                ax.annotate(f"least-cpu, guard {guard}: {v:g}", (0, v), xytext=(0, dy), textcoords="offset points",
+                            fontsize=9, color=INK2, va=va)
+        ax.set_title(title)
+        ax.set_xticks(range(len(weights)), weights)
+        ax.set_xlabel("weight of one rollback (ticks)")
+        ax.set_ylim(0, ax.get_ylim()[1] * 1.08)
+    return finish(fig, "E4d  Putting the number of rollbacks in the victim's cost",
+                  "%s generated workloads, a check every 5 ticks, RR q=2, paging off. Guard on: the oldest process is never a victim." % mc[0]["runs"],
+                  axes[2].get_legend_handles_labels())
+
+
 def fig_e5(d):
     rows = read(d / "e5_disk.csv")
     patterns = list(dict.fromkeys(r["pattern"] for r in rows))
@@ -205,7 +236,7 @@ def fig_e5(d):
 
 FIGURES = {
     "e1_scheduler_io": fig_e1, "e2_quantum": fig_e2, "e3_frames": fig_e3,
-    "e4_victim_policy": fig_e4, "e4c_detect_cost": fig_e4c,
+    "e4_victim_policy": fig_e4, "e4c_detect_cost": fig_e4c, "e4d_rollback_weight": fig_e4d,
     "e5_disk": fig_e5,
 }
 
