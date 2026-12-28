@@ -41,7 +41,11 @@ plots: $(BIN)
 	python3 tools/run_experiments.py
 	python3 tools/plot_experiments.py
 
+# One HTML file that replays prepared runs: open reports/viewer.html.
+viewer: $(BIN)
+	python3 tools/build_viewer.py
+
 clean:
 	rm -rf build $(BIN)
 
-.PHONY: all test plots clean
+.PHONY: all test plots viewer clean

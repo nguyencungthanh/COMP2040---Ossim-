@@ -1,0 +1,448 @@
+<!doctype html>
+<!-- ossim viewer: replays the text output of `ossim ... --trace --gantt`.
+     It simulates nothing. Everything on the page is parsed from that output,
+     so the C program does not know about this file. No libraries, no network.
+     tools/build_viewer.py fills the "runs" block below with ready-made runs;
+     without it, open a saved output with "Open output" or drop it on the page. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ossim viewer</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f6f6f4; --card: #ffffff; --ink: #191919; --ink2: #666666; --line: #e3e3e3;
+  --run: #257de0; --ready: #d9d9d6; --io: #00b894; --lock: #f2a600; --dead: #dc3c3d; --kernel: #6a4ce2;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
+main { max-width: 1240px; margin: 0 auto; padding: 20px; display: grid; gap: 14px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 14px; margin: 0 0 8px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.grow { flex: 1; }
+.muted { color: var(--ink2); }
+select, button, .file { font: inherit; padding: 6px 12px; border: 1px solid #c9c9c9; border-radius: 7px; background: #fff; color: var(--ink); cursor: pointer; }
+select { max-width: 100%; }
+button:hover, .file:hover { background: #f1f1ef; }
+button:focus-visible, select:focus-visible, input:focus-visible, .file:focus-within { outline: 2px solid var(--run); outline-offset: 2px; }
+#play { min-width: 84px; background: var(--ink); color: #fff; border-color: var(--ink); }
+code { font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+#cmd { display: block; overflow-x: auto; white-space: pre; background: var(--page); border-radius: 6px; padding: 7px 10px; margin-top: 8px; }
+#tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 13px; }
+.tile b { display: block; font-size: 20px; font-weight: 600; }
+.tile span { font-size: 12.5px; color: var(--ink2); }
+#slider { flex: 1; min-width: 180px; accent-color: var(--ink); }
+#clock { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; min-width: 122px; }
+#status { min-height: 1.5em; margin-top: 8px; }
+.alarm { color: #a32022; font-weight: 600; }
+#timeline { display: flex; }
+#names { flex: none; }
+#gantt { overflow-x: auto; flex: 1; min-width: 0; }
+svg text { font-family: system-ui, sans-serif; }
+.legend { display: flex; flex-wrap: wrap; gap: 5px 16px; font-size: 13px; color: var(--ink2); margin-top: 8px; }
+.legend i { display: inline-block; width: 13px; height: 13px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 820px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th { text-align: left; font-weight: 500; color: var(--ink2); }
+th, td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+#log { margin: 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; font: 12.5px/1.6 ui-monospace, Menlo, Consolas, monospace; }
+#tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; font-size: 13px; padding: 5px 9px; border-radius: 6px; display: none; z-index: 9; max-width: 300px; }
+[hidden] { display: none !important; }
+.drop { outline: 3px dashed var(--run); outline-offset: -8px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row">
+    <h1>ossim viewer</h1><span class="grow"></span>
+    <label class="file">Open output<input id="file" type="file" hidden></label>
+  </div>
+  <div class="card">
+    <div class="row"><label for="pick" class="muted">Run</label><select id="pick"></select></div>
+    <div id="note" style="margin-top:8px"></div>
+    <code id="cmd"></code>
+  </div>
+  <div id="view" style="display:contents">
+    <div id="tiles"></div>
+    <div class="card">
+      <div class="row">
+        <button id="play">Play</button>
+        <button id="prev" aria-label="Previous tick">&larr;</button>
+        <button id="next" aria-label="Next tick">&rarr;</button>
+        <button id="jump">Next deadlock event</button>
+        <input id="slider" type="range" min="0" value="0" aria-label="Tick">
+        <span id="clock"></span>
+        <label class="muted">Speed <select id="speed"><option value="900">slow</option><option value="400" selected>normal</option><option value="120">fast</option></select></label>
+      </div>
+      <div id="status" aria-live="polite"></div>
+    </div>
+    <div class="card">
+      <h2>Timeline <span class="muted" style="font-weight:400">(click to go to a tick)</span></h2>
+      <div id="timeline"><div id="names"></div><div id="gantt"></div></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="cols">
+      <div class="card"><h2>Who waits for whom, at the end of this tick</h2><div id="graph"></div></div>
+      <div class="card">
+        <h2>Resources and semaphores</h2><div id="res"></div>
+        <h2 style="margin-top:16px">Trace of this tick</h2><ul id="log"></ul>
+      </div>
+    </div>
+  </div>
+</main>
+<div id="tip"></div>
+<script type="application/json" id="runs">/*RUNS*/[]</script>
+<script>
+"use strict";
+/* ---------- parsing: text output -> one snapshot per tick ---------- */
+
+/* The same reduction as deadlocked_set() in sync.c: a process that holds
+ * something and whose request can never be met is deadlocked. */
+function deadlockedSet(avail, held, req) {
+  const work = { ...avail }, stuck = new Set();
+  for (const r in held) for (const p in held[r]) if (held[r][p] > 0) stuck.add(+p);
+  for (let progress = true; progress;) {
+    progress = false;
+    for (const p of [...stuck]) {
+      const q = req[p];
+      if (q && q.n > (work[q.r] ?? 0)) continue;
+      for (const r in held) work[r] = (work[r] ?? 0) + (held[r][p] || 0);
+      stuck.delete(p);
+      progress = true;
+    }
+  }
+  return stuck;
+}
+
+function parseRun(text) {
+  const lines = text.split(/\r?\n/), byTick = {}, names = {}, summary = {};
+  const cpu = [];                                   /* per tick: pid, 0 idle, "K", "D" */
+  let table = [];
+  for (const l of lines) {
+    let m = l.match(/^\[t=\s*(\d+)\] (.*)/) || l.match(/^(?:DEADLOCK|RECOVERY) t=(\d+) /);
+    if (m) {
+      const msg = m[2] ?? l;
+      (byTick[+m[1]] ??= []).push(msg);
+      if ((m = msg.match(/^P(\d+) \((.+?)\) /))) names[+m[1]] = m[2];
+      continue;
+    }
+    if (/^\s+\[\d+-\d+\] /.test(l)) {
+      for (const s of l.matchAll(/\[(\d+)-(\d+)\] (P\d+|idle|K|D)/g))
+        for (let t = +s[1]; t <= +s[2]; t++) cpu[t] = s[3] === "idle" ? 0 : s[3][0] === "P" ? +s[3].slice(1) : s[3];
+      continue;
+    }
+    if ((m = l.match(/^(\d+)\s+(\S+)\s+-?\d+\s+-?\d+\s+-?\d+\s/))) { names[+m[1]] = m[2]; table.push(l); }
+    if (/^\s+\w+=/.test(l)) for (const s of l.matchAll(/(\w+)=(\S+)/g)) summary[s[1]] = s[2];
+  }
+  if (!Object.keys(byTick).length) throw new Error("no trace lines; run ossim with --trace --gantt");
+  if (!cpu.length) throw new Error("no CPU timeline; run ossim with --trace --gantt");
+  const pids = Object.keys(names).map(Number).sort((a, b) => a - b);
+
+  const state = {}, why = {}, avail = {}, held = {}, req = {}, sem = {}, semVal = {};
+  for (const p of pids) state[p] = "NEW";
+  const hold = (p, r, n) => { (held[r] ??= {})[p] = (held[r][p] || 0) + n; };
+  function apply(msg) {
+    let m;
+    if ((m = msg.match(/^P(\d+) \(.+?\) \w+ -> (\w+)$/))) {
+      state[m[1]] = m[2];
+      if (m[2] !== "WAITING") { delete req[m[1]]; delete sem[m[1]]; }
+    } else if ((m = msg.match(/^P(\d+) acquire\((.+),(\d+)\) blocks \(available (\d+)\)/))) {
+      req[m[1]] = { r: m[2], n: +m[3] }; avail[m[2]] = +m[4]; why[m[1]] = "lock";
+    } else if ((m = msg.match(/^P(\d+) (acquire|release)\((.+),(\d+)\) -> available (\d+)/))) {
+      hold(m[1], m[3], m[2] === "acquire" ? +m[4] : -m[4]); avail[m[3]] = +m[5];
+    } else if ((m = msg.match(/^P(\d+) granted (\d+) of '(.+)'/))) {
+      hold(m[1], m[3], +m[2]); avail[m[3]] -= +m[2]; delete req[m[1]];
+    } else if ((m = msg.match(/^P(\d+) wait\((.+)\) blocks/))) {
+      sem[m[1]] = m[2]; semVal[m[2]] = 0; why[m[1]] = "sem";
+    } else if ((m = msg.match(/^P\d+ (?:wait|signal)\((.+)\) -> (\d+)/))) semVal[m[1]] = +m[2];
+    else if ((m = msg.match(/^P\d+ signal\((.+)\) wakes P(\d+)/))) { semVal[m[1]] = 0; delete sem[m[2]]; }
+    else if ((m = msg.match(/^P(\d+) starts io/))) why[m[1]] = "io";
+    else if ((m = msg.match(/^DISK submit (\S+) P(\d+)/))) why[m[2]] = m[1] === "page-in" ? "page" : "disk";
+    else if ((m = msg.match(/^P(\d+) page \d+ FAULT: every frame/))) why[m[1]] = "page";
+  }
+
+  /* Lines from the start of a tick (events, dispatch) decide the state
+   * during the tick. The first line below comes from running the tick, so
+   * its changes show in the next one. The graph is taken at the end of the
+   * tick, when deadlock_check() runs, but before recovery changes it. */
+  const runs = /finished cpu burst$|^P\d+ page \d+ FAULT|^DEADLOCK |^RECOVERY /;
+  const snaps = [];
+  const last = Math.max(cpu.length, +(summary.ticks || 0));
+  for (let t = 0; t < last; t++) {
+    const log = byTick[t] || [];
+    let i = 0;
+    while (i < log.length && !runs.test(log[i])) apply(log[i++]);
+    const during = {}, reason = {}, now = { req: structuredClone(req), sem: { ...sem }, dead: deadlockedSet(avail, held, req) };
+    for (const p of pids) { during[p] = state[p]; reason[p] = why[p]; }
+    while (i < log.length && !log[i].startsWith("RECOVERY ")) apply(log[i++]);
+    const s = { log, cpu: cpu[t] ?? 0, state: during, reason, during: now, endState: { ...state }, avail: { ...avail },
+                held: structuredClone(held), req: structuredClone(req), sem: { ...sem }, semVal: { ...semVal },
+                dead: deadlockedSet(avail, held, req), marks: {} };
+    while (i < log.length) {
+      const m = log[i].match(/^RECOVERY .*victim=(\d+) lost_cpu=(\d+)(.*restart)?/);
+      if (m) s.marks[m[1]] = { restart: !!m[3], lost: +m[2] };
+      apply(log[i++]);
+    }
+    s.found = log.some(l => l.startsWith("DEADLOCK "));
+    snaps.push(s);
+  }
+  return { pids, names, snaps, summary, table };
+}
+
+/* What a process does during tick t: [kind, short label, sentence]. */
+function activity(run, t, p) {
+  const s = run.snaps[t], st = s.state[p];
+  if (st === "RUNNING") {
+    if (s.cpu === "K") return ["kernel", "K", "page fault: the kernel uses this tick"];
+    if (s.cpu === "D") return ["held", "", "keeps the CPU, but the kernel is checking for deadlock"];
+    return ["run", "run", "running"];
+  }
+  if (st === "READY") return ["ready", "ready", "ready, waiting for the CPU"];
+  if (st !== "WAITING") return null;
+  const why = s.reason[p];
+  if (why === "lock") {
+    const q = s.during.req[p], dead = s.during.dead.has(p);
+    return [dead ? "dead" : "lock", (dead ? "\u2715 " : "") + q.r, (dead ? "deadlocked, waiting for " : "waiting for resource ") + q.r];
+  }
+  if (why === "sem") return ["lock", s.during.sem[p], "waiting for semaphore " + s.during.sem[p]];
+  return ["io", why === "page" ? "page" : why === "disk" ? "disk" : "io",
+          why === "page" ? "waiting for a page to be loaded" : why === "disk" ? "waiting for the disk" : "waiting for I/O"];
+}
+
+/* ---------- drawing ---------- */
+if (typeof document !== "undefined") {
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const FILL = { run: "--run", ready: "--ready", io: "--io", lock: "--lock", dead: "--dead", kernel: "--kernel", held: "--ready" };
+const LEGEND = [["run", "Running"], ["ready", "Ready"], ["io", "Waiting for I/O, disk or a page"], ["lock", "Waiting for a resource or semaphore"],
+                ["dead", "\u2715 Deadlocked"], ["kernel", "Kernel: K page fault, D deadlock check"]];
+const runs = JSON.parse($("runs").textContent.replace("/*RUNS*/", ""));
+let run = null, tick = 0, timer = null, cell = 20, cursor = null;
+const LEFT = 10, ROW = 30;
+
+function el(tag, attrs = {}, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.append(e);
+  return e;
+}
+function html(tag, text, parent, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  if (parent) parent.append(e);
+  return e;
+}
+const label = p => `P${p} ${run.names[p]}`;
+const css = v => `var(${v})`;
+
+function drawGantt() {
+  const T = run.snaps.length, box = $("gantt"), room = box.clientWidth - LEFT - 12;
+  cell = Math.max(T > 400 ? 5 : 9, Math.min(34, room / T));
+  const rows = ["CPU", ...run.pids], H = 24 + rows.length * ROW;
+  const svg = el("svg", { width: LEFT + T * cell + 10, height: H + 6, role: "img", "aria-label": "State of every process over time" });
+  const names = el("svg", { width: 104, height: H + 6 });      /* stays in place when the timeline scrolls */
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(s => s * cell >= 30) || 1000;
+  for (let t = 0; t <= T; t += step) {
+    el("line", { x1: LEFT + t * cell, x2: LEFT + t * cell, y1: 20, y2: H, stroke: css("--line") }, svg);
+    el("text", { x: LEFT + t * cell, y: 14, "font-size": 11.5, fill: css("--ink2"), "text-anchor": "middle" }, svg, t);
+  }
+  rows.forEach((who, i) => {
+    const y = 24 + i * ROW;
+    el("text", { x: 0, y: y + 18, "font-size": 13.5, fill: css("--ink") }, names, who === "CPU" ? "CPU" : label(who).slice(0, 14));
+    const at = t => {
+      if (who !== "CPU") return activity(run, t, who);
+      const c = run.snaps[t].cpu;
+      return c === 0 ? null : c === "K" || c === "D" ? ["kernel", c] : ["run", "P" + c];
+    };
+    for (let t = 0; t < T;) {
+      const a = at(t); let e = t + 1;
+      while (e < T) { const b = at(e); if ((b && b[0] + b[1]) !== (a && a[0] + a[1])) break; e++; }
+      if (a) {
+        const x = LEFT + t * cell, w = Math.max(1.5, (e - t) * cell - 2);
+        el("rect", { x: x + 1, y: y + 3, width: w, height: ROW - 6, rx: Math.min(4, w / 3), fill: css(FILL[a[0]]) }, svg);
+        if (a[1] && w > a[1].length * 6.6 + 6)
+          el("text", { x: x + 1 + w / 2, y: y + 19, "font-size": 11.5, "text-anchor": "middle",
+                       fill: ["run", "dead", "kernel"].includes(a[0]) ? "#fff" : css("--ink") }, svg, a[1]);
+      }
+      t = e;
+    }
+    if (who !== "CPU") for (let t = 0; t < T; t++) {
+      const m = run.snaps[t].marks[who];
+      if (!m) continue;                              /* recovery happens at the end of tick t */
+      const x = LEFT + (t + 1) * cell, g = el("g", { "data-mark": `${label(who)} ${m.restart ? "rolled back" : "killed"} at the end of tick ${t}, ${m.lost} CPU ticks lost` }, svg);
+      el("circle", { cx: x, cy: y + ROW / 2, r: 9.5, fill: css("--ink"), stroke: "#fff", "stroke-width": 2 }, g);
+      el("text", { x, y: y + ROW / 2 + 4.5, "font-size": 13, "text-anchor": "middle", fill: "#fff" }, g, m.restart ? "\u21ba" : "\u2715");
+    }
+  });
+  cursor = el("rect", { y: 18, height: H - 16, width: cell, fill: "none", stroke: css("--ink"), "stroke-width": 2, rx: 3 }, svg);
+  const tickAt = ev => Math.floor((ev.clientX - svg.getBoundingClientRect().left - LEFT) / cell);
+  svg.addEventListener("click", ev => { const t = tickAt(ev); if (t >= 0 && t < T) { stop(); go(t); } });
+  svg.addEventListener("mousemove", ev => {
+    const t = tickAt(ev), i = Math.floor((ev.clientY - svg.getBoundingClientRect().top - 24) / ROW), tip = $("tip");
+    const mark = ev.target.closest("[data-mark]");
+    if (!mark && (t < 0 || t >= T || i < 0 || i >= rows.length)) { tip.style.display = "none"; return; }
+    if (mark) tip.textContent = mark.dataset.mark;
+    else if (i === 0) tip.textContent = `Tick ${t}: ${cpuText(t)}`;
+    else { const a = activity(run, t, rows[i]); tip.textContent = `Tick ${t}: ${label(rows[i])} ${a ? a[2] : run.snaps[t].state[rows[i]] === "NEW" ? "not in the system yet" : "terminated"}`; }
+    tip.style.display = "block";
+    tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = ev.clientY + 16 + "px";
+  });
+  svg.addEventListener("mouseleave", () => { $("tip").style.display = "none"; });
+  box.replaceChildren(svg);
+  $("names").replaceChildren(names);
+}
+
+function cpuText(t) {
+  const c = run.snaps[t].cpu;
+  return c === 0 ? "the CPU is idle" : c === "K" ? "the kernel handles a page fault" : c === "D" ? "the kernel checks for deadlock" : label(c) + " runs";
+}
+
+function drawGraph(s) {
+  const here = run.pids.filter(p => !["NEW", "TERMINATED"].includes(s.endState[p]));
+  const W = 540, H = 320, R = here.length > 6 ? 120 : 105, cx = W / 2, cy = H / 2, r = 25;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Wait-for graph" });
+  const defs = el("defs", {}, svg);
+  for (const [id, c] of [["a1", "--ink2"], ["a2", "--dead"]])
+    el("path", { d: "M0 0L8 4L0 8z", fill: css(c) }, el("marker", { id, viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 9, markerHeight: 9, markerUnits: "userSpaceOnUse", orient: "auto" }, defs));
+  const pos = {};
+  here.forEach((p, i) => {
+    const a = -Math.PI / 2 + i * 2 * Math.PI / here.length;
+    pos[p] = here.length === 1 ? [cx, cy] : [cx + 1.45 * R * Math.cos(a), cy + R * Math.sin(a)];
+  });
+  const labels = [];
+  for (const p of here) {
+    const q = s.req[p];
+    if (!q) continue;
+    for (const h in s.held[q.r] || {}) {
+      if (!(s.held[q.r][h] > 0) || +h === p || !pos[h]) continue;
+      const [x1, y1] = pos[p], [x2, y2] = pos[h], d = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / d, uy = (y2 - y1) / d;
+      const dead = s.dead.has(p) && s.dead.has(+h), mx = (x1 + x2) / 2 - uy * 26, my = (y1 + y2) / 2 + ux * 26;
+      const trim = (x, y) => { const k = Math.hypot(mx - x, my - y); return [x + (mx - x) / k * (r + 4), y + (my - y) / k * (r + 4)]; };
+      const [sx, sy] = trim(x1, y1), [ex, ey] = trim(x2, y2);
+      el("path", { d: `M${sx} ${sy}Q${mx} ${my} ${ex} ${ey}`, fill: "none", stroke: css(dead ? "--dead" : "--ink2"), "stroke-width": dead ? 3 : 1.75, "marker-end": `url(#${dead ? "a2" : "a1"})` }, svg);
+      labels.push([(sx + 2 * mx + ex) / 4, (sy + 2 * my + ey) / 4, q.r]);
+    }
+  }
+  for (const p of here) {
+    const [x, y] = pos[p], st = s.endState[p], dead = s.dead.has(p), blocked = s.req[p] || s.sem[p];
+    const fill = dead ? "--dead" : st === "RUNNING" ? "--run" : st === "READY" ? "--ready" : blocked ? "--lock" : "--io";
+    el("circle", { cx: x, cy: y, r, fill: css(fill) }, svg);
+    el("text", { x, y: y + 5, "text-anchor": "middle", "font-size": 15, "font-weight": 600, fill: ["--dead", "--run"].includes(fill) ? "#fff" : css("--ink") }, svg, "P" + p);
+    const what = dead ? "deadlocked" : st === "RUNNING" ? "running" : st === "READY" ? "ready" : s.req[p] ? "waits for " + s.req[p].r : s.sem[p] ? "waits for " + s.sem[p] : "I/O or page";
+    el("text", { x, y: y < cy - 1 ? y - r - 7 : y + r + 15, "text-anchor": "middle", "font-size": 12, fill: css("--ink2") }, svg, `${run.names[p]}: ${what}`);
+  }
+  for (const [x, y, t] of labels) {
+    const w = t.length * 8 + 10;
+    el("rect", { x: x - w / 2, y: y - 10, width: w, height: 20, rx: 5, fill: "#fff", stroke: css("--line") }, svg);
+    el("text", { x, y: y + 4.5, "text-anchor": "middle", "font-size": 12.5, "font-weight": 600, fill: css("--ink") }, svg, t);
+  }
+  if (!here.length) el("text", { x: cx, y: cy, "text-anchor": "middle", fill: css("--ink2") }, svg, "No process in the system");
+  $("graph").replaceChildren(svg);
+  html("div", "An arrow goes from a waiting process to one that holds the resource on the arrow. Semaphores have no holder, so they have no arrow.", $("graph"), "muted").style.fontSize = "13px";
+}
+
+function drawResources(s) {
+  const box = $("res"), used = [...new Set([...Object.keys(s.avail), ...Object.keys(s.held)])].sort(), sems = Object.keys(s.semVal).sort();
+  box.replaceChildren();
+  if (!used.length && !sems.length) { html("div", "None used so far in this run.", box, "muted"); return; }
+  const tb = html("table", undefined, box), hr = html("tr", undefined, tb);
+  for (const h of ["Name", "Free", "Held by", "Waiting"]) html("th", h, hr);
+  const row = cells => { const tr = html("tr", undefined, tb); cells.forEach(c => html("td", c, tr)); };
+  const list = (obj, f) => Object.keys(obj).filter(k => f(obj[k])).map(p => "P" + p).join(", ") || "\u2013";
+  for (const r of used)
+    row([r, s.avail[r] ?? 0, Object.entries(s.held[r] || {}).filter(e => e[1] > 0).map(e => `P${e[0]}` + (e[1] > 1 ? ` (${e[1]})` : "")).join(", ") || "\u2013", list(s.req, q => q.r === r)]);
+  for (const m of sems) row([m + " (semaphore)", s.semVal[m], "\u2013", list(s.sem, x => x === m)]);
+}
+
+function statusText(t) {
+  const s = run.snaps[t], out = [cpuText(t)[0].toUpperCase() + cpuText(t).slice(1) + "."];
+  const who = [...s.dead].sort((a, b) => a - b).map(p => "P" + p).join(", ");
+  let alarm = false;
+  if (s.found) { out.push(`Deadlock detected: ${who}.`); alarm = true; }
+  else if (s.dead.size) { out.push(`${who} are deadlocked` + (t && run.snaps[t - 1].dead.size === s.dead.size ? "." : " from this tick on, not detected yet.")); alarm = true; }
+  for (const p in s.marks) out.push(`${label(p)} is the victim: ${s.marks[p].restart ? "rolled back to its start" : "killed"}, ${s.marks[p].lost} CPU ticks lost.`);
+  return [out.join(" "), alarm];
+}
+
+function go(t) {
+  tick = Math.max(0, Math.min(run.snaps.length - 1, t));
+  const s = run.snaps[tick], x = LEFT + tick * cell, box = $("gantt");
+  $("slider").value = tick;
+  $("slider").setAttribute("aria-valuetext", `tick ${tick}`);
+  $("clock").textContent = `t = ${tick} / ${run.snaps.length - 1}`;
+  cursor.setAttribute("x", x);
+  if (x < box.scrollLeft + LEFT || x + cell > box.scrollLeft + box.clientWidth) box.scrollLeft = x - box.clientWidth / 2;
+  const [text, alarm] = statusText(tick);
+  $("status").textContent = text; $("status").className = alarm ? "alarm" : "";
+  drawGraph(s); drawResources(s);
+  $("log").replaceChildren();
+  for (const l of s.log) html("li", l, $("log"));
+  if (!s.log.length) html("li", "nothing changes in this tick", $("log"), "muted");
+}
+
+function stop() { clearInterval(timer); timer = null; $("play").textContent = "Play"; }
+function play() {
+  if (timer) return stop();
+  if (tick >= run.snaps.length - 1) go(0);
+  $("play").textContent = "Pause";
+  timer = setInterval(() => { if (tick >= run.snaps.length - 1) stop(); else go(tick + 1); }, +$("speed").value);
+}
+function jump() {
+  stop();
+  const T = run.snaps.length, hit = t => { const s = run.snaps[t]; return s.found || Object.keys(s.marks).length || (s.dead.size > 0 && (!t || !run.snaps[t - 1].dead.size)); };
+  for (let k = 1; k <= T; k++) if (hit((tick + k) % T)) return go((tick + k) % T);
+  $("status").textContent = "There is no deadlock in this run.";
+}
+
+function show(r) {
+  stop();
+  try { run = parseRun(r.output); } catch (e) { $("note").textContent = "Cannot show this file: " + e.message; $("cmd").textContent = r.command || ""; $("view").hidden = true; $("view").style.display = "none"; return; }
+  $("view").hidden = false; $("view").style.display = "contents";
+  $("note").textContent = r.note || ""; $("cmd").textContent = r.command || "";
+  const s = run.summary, tiles = [["finished", s.finished], ["killed", s.aborted], ["ticks", s.ticks], ["avg turnaround", s.avg_turnaround], ["avg waiting", s.avg_waiting], ["CPU utilization", s.utilization]];
+  if (s.deadlock_checks) tiles.push(["deadlocks found", s.deadlocks], ["CPU ticks lost", s.recovery_lost_cpu]);
+  if (s.rollbacks) tiles.push(["rollbacks", s.rollbacks]);
+  if (+s.detection_cpu) tiles.push(["CPU ticks for checks", s.detection_cpu]);
+  if (+s.page_faults) tiles.push(["page faults", s.page_faults]);
+  $("tiles").replaceChildren();
+  for (const [k, v] of tiles) { const d = html("div", undefined, $("tiles"), "tile"); html("b", v ?? "\u2013", d); html("span", k, d); }
+  $("slider").max = run.snaps.length - 1;
+  drawGantt(); go(0);
+}
+
+for (const [k, name] of LEGEND) { const s = html("span", undefined, $("legend")); const i = html("i", undefined, s); i.style.background = css(FILL[k]); s.append(name); }
+html("span", "\u21ba rolled back, \u2715 on black: killed", $("legend"));
+function fill() { $("pick").replaceChildren(); runs.forEach((r, i) => { const o = html("option", r.title, $("pick")); o.value = i; }); }
+function open(file) {
+  file.text().then(output => { runs.push({ title: file.name, note: "Opened from " + file.name, output }); fill(); $("pick").value = runs.length - 1; show(runs.at(-1)); });
+}
+$("pick").onchange = () => show(runs[$("pick").value]);
+$("file").onchange = ev => { if (ev.target.files[0]) open(ev.target.files[0]); ev.target.value = ""; };
+document.addEventListener("dragover", ev => { ev.preventDefault(); document.body.classList.add("drop"); });
+document.addEventListener("dragleave", () => document.body.classList.remove("drop"));
+document.addEventListener("drop", ev => { ev.preventDefault(); document.body.classList.remove("drop"); if (ev.dataTransfer.files[0]) open(ev.dataTransfer.files[0]); });
+$("play").onclick = play; $("jump").onclick = jump;
+$("prev").onclick = () => { stop(); go(tick - 1); }; $("next").onclick = () => { stop(); go(tick + 1); };
+$("slider").oninput = ev => { stop(); go(+ev.target.value); };
+$("speed").onchange = () => { if (timer) { stop(); play(); } };
+document.addEventListener("keydown", ev => {
+  if (!run || /SELECT|INPUT|BUTTON/.test(ev.target.tagName)) return;
+  if (ev.key === "ArrowRight") { stop(); go(tick + 1); } else if (ev.key === "ArrowLeft") { stop(); go(tick - 1); }
+  else if (ev.key === " ") { ev.preventDefault(); play(); }
+});
+let resized;
+addEventListener("resize", () => { clearTimeout(resized); resized = setTimeout(() => { if (run && !$("view").hidden) { drawGantt(); go(tick); } }, 150); });
+fill();
+if (runs.length) show(runs[0]);
+else { $("view").style.display = "none"; $("note").textContent = "Open or drop a file made with: ./ossim workloads/deadlock.txt --trace --gantt > run.txt"; }
+}
+</script>
+</body>
+</html>
