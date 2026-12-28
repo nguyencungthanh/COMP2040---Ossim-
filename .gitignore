@@ -8,12 +8,16 @@
 !/tests/
 !/workloads/
 !/tools/
+!/.github/
 
 # Only simulator tools belong in the code repository.
 /tools/*
 !/tools/generate_workload.py
 !/tools/validate_integration.py
 !/tools/run_experiments.py
+!/tools/plot_experiments.py
+!/tools/build_viewer.py
+!/tools/viewer.html
 
 # Generated files inside the source and test directories.
 **/__pycache__/

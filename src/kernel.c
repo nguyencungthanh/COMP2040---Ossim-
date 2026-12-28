@@ -14,7 +14,11 @@
  *      and the process blocks. On a hit one tick of the burst is done, and
  *      when the burst ends kernel_advance() moves to the next op. Then
  *      disk_kick() again for requests made during the tick.
- *   5. deadlock_check() if it is time, then now++.
+ *   5. deadlock_check() if it is time, then now++. With --detect-cost N the
+ *      kernel uses the CPU for the next N ticks to pay for the check. In
+ *      those ticks step 1 still happens, but there is no scheduling (step 2)
+ *      and no process runs (step 4): the running process keeps the CPU and
+ *      goes on afterwards. READY processes wait as usual.
  *
  * Operations that take no time (signal, release, and a wait or acquire that
  * does not block) are done inside kernel_advance(), so a process is only in
@@ -38,13 +42,15 @@
 pcb_t *running = NULL;
 long   ctx_switches = 0;
 tick_t cpu_busy_ticks = 0, cpu_idle_ticks = 0, cpu_kernel_ticks = 0;
+tick_t detection_ticks = 0;
 long   frame_waits = 0;
 long   fault_service_total = 0, faults_served = 0;
 int    aborted = 0;
 
-static int   *gantt = NULL;      /* pid for each tick, 0 idle, -1 kernel */
+static int   *gantt = NULL;      /* pid for each tick, 0 idle, -1 kernel, -2 detection */
 static tick_t gantt_cap = 0;
 static int    finished = 0;
+static int    detect_left = 0;    /* ticks still to pay for the last deadlock check */
 static int    last_pid_on_cpu = 0;
 static bool   executing = false;  /* true while we are in execute_tick() */
 static pcb_t *continuing = NULL;  /* the process whose burst just ended on the CPU */
@@ -340,23 +346,36 @@ void kernel_run(void)
         wake_frame_waiters();
         disk_kick();          /* after all the events, so they all compete */
 
-        sched_before_tick(running);
-        if (running && sched->should_preempt(running)) {
+        sched_before_tick(running);     /* the MLFQ boost follows the clock */
+        bool detecting = detect_left > 0;
+        if (!detecting && running && sched->should_preempt(running)) {
             trace("preempt P%d", running->pid);
             kernel_make_ready(running);
             running = NULL;
         }
-        if (!running) {
+        if (!detecting && !running) {
             pcb_t *next = sched->pick();
             if (next) dispatch(next);
         }
 
         account();
-        execute_tick();
+        if (detecting) {
+            detect_left--;
+            detection_ticks++;
+            cpu_kernel_ticks++;
+            gantt_record(-2);
+        } else {
+            execute_tick();
+        }
         disk_kick();          /* requests made during this tick */
 
-        if (cfg.deadlock_interval > 0 && now > 0 && now % cfg.deadlock_interval == 0)
+        if (cfg.deadlock_interval > 0 && now > 0 && now % cfg.deadlock_interval == 0) {
             deadlock_check();
+            /* Paid once per check, also if it had to choose several victims.
+             * main() makes sure the cost is smaller than the interval, so
+             * this is over before the next check. */
+            detect_left = cfg.detect_cost;
+        }
         now++;
     }
     if (finished < nprocs)

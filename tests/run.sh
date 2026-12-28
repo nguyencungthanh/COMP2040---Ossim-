@@ -175,6 +175,40 @@ fails "--deadlock-action must be kill or restart" "$BIN workloads/deadlock.txt -
 fails "--deadlock-action restart needs a victim policy" "$BIN workloads/deadlock.txt --deadlock-every 5 --deadlock-action restart"
 fails "--no-victim-guard needs restart" "$BIN workloads/deadlock.txt --deadlock-every 5 --deadlock-recovery highest-pid --no-victim-guard"
 
+# --- min-cost victim: cost = cpu since the last start + weight * rollbacks ---
+# deadlock_guard.txt again. t=8: B and C have both run 3 ticks and A is the
+# oldest, so the largest pid C is rolled back. t=19: B has run 7 and was never
+# rolled back, cost 7; C has run 3 and was rolled back once, cost 3 + weight.
+# Weight 4 is a tie (largest pid: C), weight 5 makes B the cheaper victim.
+MINCOST="$BIN workloads/deadlock_guard.txt --sched rr --quantum 2 --no-paging --deadlock-every 1 --deadlock-recovery min-cost --deadlock-action restart"
+check "Min-cost: equal cost, largest pid C is rolled back" "$MINCOST --rollback-weight 4" \
+      "RECOVERY t=19 policy=min-cost victim=3 lost_cpu=3 action=restart rollbacks=2"
+check "Min-cost: weight 5 spares C, B is rolled back" "$MINCOST --rollback-weight 5" \
+      "RECOVERY t=19 policy=min-cost victim=2 lost_cpu=7 action=restart rollbacks=1"
+check "Min-cost: the default weight is 4" "$MINCOST" "victim=3 lost_cpu=3 action=restart rollbacks=2"
+check "Min-cost with kill chooses like least-cpu" \
+      "$BIN workloads/deadlock_three.txt --sched rr --quantum 2 --no-paging --deadlock-every 5 --deadlock-recovery min-cost" \
+      "policy=min-cost victim=1 lost_cpu=5"
+fails "--rollback-weight must be nonnegative" "$MINCOST --rollback-weight -1"
+fails "--rollback-weight needs min-cost" "$RESTART --rollback-weight 4"
+
+# --- detection cost ---------------------------------------------------------
+# Same run as RESTART, but each check costs 2 ticks (D). By hand:
+#   0-1 A, 2-3 C, 4-5 B, D 6-7, 8-9 A, 10 C, D 11-12, 13 C, 14-15 B (blocks on
+#   R1), D 16-17, 18 A (blocks on R2: deadlock), 19-20 C, check at 20 restarts
+#   B, D 21-22, 23-24 A, 25 B, D 26-27, 28-30 B, D 31-32, 33-34 B.
+# Finish A=25 B=35 C=21, waiting 16/13/13, 6 checks * 2 ticks = 12, delay 2.
+check "Detection cost: hand schedule, D ticks between the bursts" "$RESTART --detect-cost 2 --gantt" \
+      "[18-18] P1 | [19-20] P3 | [21-22] D | [23-24] P1 | [25-25] P2 | [26-27] D | [28-30] P2 | [31-32] D | [33-34] P2"
+check "Detection cost: hand averages T/W/R=26.67/14.00/1.67" "$RESTART --detect-cost 2" \
+      "avg_turnaround=26.67 avg_waiting=14.00 avg_response=1.67"
+check "Detection cost: 6 checks use 12 ticks" "$RESTART --detect-cost 2" \
+      "deadlock_checks=6 deadlocks=1 avg_detection_delay=2.00 detection_cpu=12"
+check "Detection cost 0 is the default" "$RESTART --detect-cost 0" "ticks=24 finished=3/3 aborted=0"
+fails "--detect-cost must be smaller than the interval" "$RESTART --detect-cost 5"
+fails "--detect-cost must be nonnegative" "$RESTART --detect-cost -1"
+fails "--detect-cost needs --deadlock-every" "$BIN workloads/deadlock.txt --detect-cost 1"
+
 if ./build/policy_edges; then pass=$((pass + 7)); else fail=1; fi
 if python3 tests/regression.py; then pass=$((pass + 1)); else fail=1; fi
 

@@ -32,7 +32,9 @@ void kernel_restart(pcb_t *p);
 extern pcb_t *running;
 extern long   ctx_switches;
 extern tick_t cpu_busy_ticks, cpu_idle_ticks, cpu_kernel_ticks;
-extern int    gantt_pid_at(tick_t t);   /* pid, 0 = idle, -1 = page fault (kernel) */
+extern int    gantt_pid_at(tick_t t);   /* pid, 0 = idle, -1 = page fault (kernel),
+                                           -2 = deadlock detection (--detect-cost) */
+extern tick_t detection_ticks;          /* the part of cpu_kernel_ticks spent on detection */
 extern long   frame_waits;              /* faults that had to wait for a frame */
 extern long   fault_service_total;      /* sum of (page-in done - fault) */
 extern long   faults_served;

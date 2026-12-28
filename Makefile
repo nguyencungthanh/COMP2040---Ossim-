@@ -36,7 +36,16 @@ build/deadlock_restart: tests/deadlock_restart.c $(filter-out build/main.o,$(OBJ
 test: $(BIN) build/policy_edges build/deadlock_snapshot build/deadlock_recovery build/deadlock_restart
 	sh tests/run.sh
 
+# Experiment CSV files, then figures (PNG and PDF); the figures need matplotlib.
+plots: $(BIN)
+	python3 tools/run_experiments.py
+	python3 tools/plot_experiments.py
+
+# One HTML file that replays prepared runs: open reports/viewer.html.
+viewer: $(BIN)
+	python3 tools/build_viewer.py
+
 clean:
 	rm -rf build $(BIN)
 
-.PHONY: all test clean
+.PHONY: all test plots viewer clean

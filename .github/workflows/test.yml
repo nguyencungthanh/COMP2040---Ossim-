@@ -1,0 +1,30 @@
+# Build with -Wall -Wextra -Werror and run the whole test suite on every push.
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / ${{ matrix.cc }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, cc: gcc }
+          - { os: ubuntu-latest, cc: clang }
+          - { os: macos-latest, cc: clang }
+    steps:
+      - uses: actions/checkout@v5
+      - run: ${{ matrix.cc }} --version
+      - run: make CC=${{ matrix.cc }}
+      - run: make test CC=${{ matrix.cc }}
+      - name: Experiment smoke run and demo page
+        run: |
+          python3 tools/run_experiments.py --quick --out build/experiments
+          python3 tools/build_viewer.py -o build/viewer.html

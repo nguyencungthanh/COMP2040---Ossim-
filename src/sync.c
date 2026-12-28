@@ -160,14 +160,27 @@ static unsigned long long deadlocked_set(void)
 /* Work a victim loses: the cpu ticks it ran since it last (re)started. */
 static tick_t work_since_start(const pcb_t *p) { return p->cpu_time - p->lost_cpu; }
 
+/* min-cost: the work lost now plus rollback_weight ticks for every earlier
+ * rollback. The textbook (Sec. 8.7.2) suggests putting the number of
+ * rollbacks in the cost factor against starvation. Weight 0 looks only at
+ * the work, a very large weight only at the rollbacks first, so the weight
+ * chooses a point between the two. */
+static long victim_cost(const pcb_t *p)
+{
+    return work_since_start(p) + (long)cfg.rollback_weight * p->rollbacks;
+}
+
 /* Is p a better victim than v? highest-pid takes the largest pid; least-cpu
- * takes the least work since the last start, the largest pid on ties. With
- * the guard, a process rolled back fewer times always wins first, so a
- * deadlock that keeps coming back does not pick the same process every time
- * when it has a choice. */
+ * takes the least work since the last start; min-cost takes the smallest
+ * victim_cost(); the largest pid on ties. With the guard, a process rolled
+ * back fewer times always wins first, so a deadlock that keeps coming back
+ * does not pick the same process every time when it has a choice. min-cost
+ * does not use that rule: the rollbacks are already in its cost. */
 static bool better_victim(const pcb_t *p, const pcb_t *v, bool guard)
 {
     if (!v) return true;
+    if (!strcmp(cfg.deadlock_recovery, "min-cost"))
+        return victim_cost(p) != victim_cost(v) ? victim_cost(p) < victim_cost(v) : p->pid > v->pid;
     if (guard && p->rollbacks != v->rollbacks) return p->rollbacks < v->rollbacks;
     if (!strcmp(cfg.deadlock_recovery, "least-cpu") && work_since_start(p) != work_since_start(v))
         return work_since_start(p) < work_since_start(v);
@@ -186,7 +199,8 @@ static bool candidate(const pcb_t *p, unsigned long long set)
  *     oldest unfinished process is never rolled back and always progresses:
  *     the system cannot livelock, and every process becomes the oldest one
  *     in time, so none is restarted forever.
- *  2. Among the others, fewer rollbacks first (see better_victim()).
+ *  2. Among the others, fewer rollbacks first (see better_victim()), or
+ *     with min-cost the smallest cost.
  * Rule 1 is needed with total rollback: rule 2 alone makes two processes
  * that meet in every round restart each other in turn, and neither finishes. */
 static pcb_t *choose_victim(unsigned long long set, bool guard)
