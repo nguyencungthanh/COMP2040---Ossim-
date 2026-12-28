@@ -33,6 +33,7 @@ static void usage(void)
            "  --transfer-cost N   ticks per request once positioned         (default 1)\n"
            "  --max-ticks N       stop after N ticks                        (default %d)\n"
            "  --deadlock-every N  run deadlock_check() every N ticks        (default 0=off)\n"
+           "  --detect-cost N     cpu ticks each check costs, less than the interval (default 0)\n"
            "  --deadlock-recovery POLICY none | highest-pid | least-cpu       (default none)\n"
            "  --deadlock-action ACT kill | restart: what recovery does to the victim (default kill)\n"
            "  --no-victim-guard   restart: allow the same victim every time (experiments only)\n"
@@ -67,7 +68,8 @@ int main(int argc, char **argv)
         .sched_name = "fcfs", .quantum = 4, .frames = 64, .replace_name = "fifo",
         .disk_name = "fcfs", .cylinders = 200, .head = 0, .direction = +1,
         .seek_cost = 1, .seek_speed = 10, .transfer_cost = 1,
-        .max_ticks = MAX_TICKS_DEF, .deadlock_interval = 0, .deadlock_recovery = "none",
+        .max_ticks = MAX_TICKS_DEF, .deadlock_interval = 0, .detect_cost = 0,
+        .deadlock_recovery = "none",
         .deadlock_action = "kill", .victim_guard = true,
         .paging = true, .trace = false, .gantt = false, .csv_path = NULL,
     };
@@ -93,6 +95,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--transfer-cost"))  cfg.transfer_cost = need_int(argc, argv, &i);
         else if (!strcmp(a, "--max-ticks"))      cfg.max_ticks = need_int(argc, argv, &i);
         else if (!strcmp(a, "--deadlock-every")) cfg.deadlock_interval = need_int(argc, argv, &i);
+        else if (!strcmp(a, "--detect-cost"))    cfg.detect_cost = need_int(argc, argv, &i);
         else if (!strcmp(a, "--deadlock-recovery")) cfg.deadlock_recovery = need_str(argc, argv, &i);
         else if (!strcmp(a, "--deadlock-action")) cfg.deadlock_action = need_str(argc, argv, &i);
         else if (!strcmp(a, "--no-victim-guard"))  cfg.victim_guard = false;
@@ -109,6 +112,12 @@ int main(int argc, char **argv)
     if (cfg.max_ticks <= 0) die("--max-ticks must be positive");
 
     if (cfg.deadlock_interval < 0) die("--deadlock-every must be nonnegative");
+    if (cfg.detect_cost < 0) die("--detect-cost must be nonnegative");
+    if (cfg.detect_cost > 0 && cfg.deadlock_interval == 0)
+        die("--detect-cost needs --deadlock-every > 0");
+    /* Otherwise the kernel would only run checks and no process could finish. */
+    if (cfg.detect_cost > 0 && cfg.detect_cost >= cfg.deadlock_interval)
+        die("--detect-cost must be smaller than --deadlock-every");
     if (strcmp(cfg.deadlock_recovery, "none") &&
         strcmp(cfg.deadlock_recovery, "highest-pid") &&
         strcmp(cfg.deadlock_recovery, "least-cpu"))

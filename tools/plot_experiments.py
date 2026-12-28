@@ -165,6 +165,27 @@ def fig_e4(d):
                   axes[0].get_legend_handles_labels())
 
 
+def fig_e4c(d):
+    rows = read(d / "e4c_summary.csv")
+    fig, axes = plt.subplots(1, 3, figsize=(12, 4.6))
+    ramp = ["#84b9f3", "#338ced", "#1b64be", "#0e3d7e"]      # ordered: a darker blue is a higher cost
+    for ax, (m, title) in zip(axes, [("avg_turnaround", "Avg turnaround (ticks), ring = best interval"),
+                                     ("detection_cpu", "CPU ticks spent on checks"),
+                                     ("detection_delay", "Ticks from deadlock to detection")]):
+        for i, cost in enumerate(sorted({r["cost"] for r in rows}, key=int)):
+            part = pick(rows, cost=cost)
+            line(ax, part, "interval", m, f"{cost} ticks per check", i, ramp[i % 4])
+            if m == "avg_turnaround":
+                best = min(part, key=lambda r: num(r, m))
+                ax.plot(num(best, "interval"), num(best, m), "o", markersize=15, markerfacecolor="none",
+                        markeredgecolor=INK, markeredgewidth=1.5)
+        ax.set_title(title)
+        interval_axis(ax, rows)
+    return finish(fig, "E4c  How often to check when a check is not free",
+                  "Means over %s generated workloads. Restart with least-cpu and the guard, RR q=2, paging off." % rows[0]["runs"],
+                  axes[0].get_legend_handles_labels())
+
+
 def fig_e5(d):
     rows = read(d / "e5_disk.csv")
     patterns = list(dict.fromkeys(r["pattern"] for r in rows))
@@ -184,7 +205,8 @@ def fig_e5(d):
 
 FIGURES = {
     "e1_scheduler_io": fig_e1, "e2_quantum": fig_e2, "e3_frames": fig_e3,
-    "e4_victim_policy": fig_e4, "e5_disk": fig_e5,
+    "e4_victim_policy": fig_e4, "e4c_detect_cost": fig_e4c,
+    "e5_disk": fig_e5,
 }
 
 

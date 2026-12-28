@@ -42,6 +42,7 @@ typedef struct config {
     int         transfer_cost;   /* ticks to transfer once the head is there */
     tick_t      max_ticks;       /* stop after this many ticks */
     int         deadlock_interval; /* call deadlock_check() every N ticks, 0 = never */
+    int         detect_cost;     /* cpu ticks the kernel spends on each deadlock_check() */
     const char *deadlock_recovery; /* none, highest-pid, least-cpu */
     const char *deadlock_action;   /* theme 8: kill (default) or restart the victim */
     bool        victim_guard;      /* restart: prefer the victim rolled back least often */

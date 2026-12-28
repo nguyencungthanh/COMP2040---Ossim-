@@ -175,6 +175,23 @@ fails "--deadlock-action must be kill or restart" "$BIN workloads/deadlock.txt -
 fails "--deadlock-action restart needs a victim policy" "$BIN workloads/deadlock.txt --deadlock-every 5 --deadlock-action restart"
 fails "--no-victim-guard needs restart" "$BIN workloads/deadlock.txt --deadlock-every 5 --deadlock-recovery highest-pid --no-victim-guard"
 
+# --- detection cost ---------------------------------------------------------
+# Same run as RESTART, but each check costs 2 ticks (D). By hand:
+#   0-1 A, 2-3 C, 4-5 B, D 6-7, 8-9 A, 10 C, D 11-12, 13 C, 14-15 B (blocks on
+#   R1), D 16-17, 18 A (blocks on R2: deadlock), 19-20 C, check at 20 restarts
+#   B, D 21-22, 23-24 A, 25 B, D 26-27, 28-30 B, D 31-32, 33-34 B.
+# Finish A=25 B=35 C=21, waiting 16/13/13, 6 checks * 2 ticks = 12, delay 2.
+check "Detection cost: hand schedule, D ticks between the bursts" "$RESTART --detect-cost 2 --gantt" \
+      "[18-18] P1 | [19-20] P3 | [21-22] D | [23-24] P1 | [25-25] P2 | [26-27] D | [28-30] P2 | [31-32] D | [33-34] P2"
+check "Detection cost: hand averages T/W/R=26.67/14.00/1.67" "$RESTART --detect-cost 2" \
+      "avg_turnaround=26.67 avg_waiting=14.00 avg_response=1.67"
+check "Detection cost: 6 checks use 12 ticks" "$RESTART --detect-cost 2" \
+      "deadlock_checks=6 deadlocks=1 avg_detection_delay=2.00 detection_cpu=12"
+check "Detection cost 0 is the default" "$RESTART --detect-cost 0" "ticks=24 finished=3/3 aborted=0"
+fails "--detect-cost must be smaller than the interval" "$RESTART --detect-cost 5"
+fails "--detect-cost must be nonnegative" "$RESTART --detect-cost -1"
+fails "--detect-cost needs --deadlock-every" "$BIN workloads/deadlock.txt --detect-cost 1"
+
 if ./build/policy_edges; then pass=$((pass + 7)); else fail=1; fi
 if python3 tests/regression.py; then pass=$((pass + 1)); else fail=1; fi
 

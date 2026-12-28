@@ -9,12 +9,14 @@
 
 void metrics_print_gantt(void)
 {
-    printf("\nCPU timeline (pid, 0 = idle, K = kernel/page-fault handling):\n  ");
+    printf("\nCPU timeline (pid, 0 = idle, K = kernel/page-fault handling%s):\n  ",
+           cfg.detect_cost ? ", D = deadlock detection" : "");
     int cur = gantt_pid_at(0); tick_t start = 0;
     for (tick_t t = 1; t <= now; t++) {
         int pid = (t < now) ? gantt_pid_at(t) : -999;
         if (pid != cur) {
             if (cur == -1)     printf("[%ld-%ld] K | ", start, t - 1);
+            else if (cur == -2) printf("[%ld-%ld] D | ", start, t - 1);
             else if (cur == 0) printf("[%ld-%ld] idle | ", start, t - 1);
             else               printf("[%ld-%ld] P%d | ", start, t - 1, cur);
             cur = pid; start = t;
@@ -69,9 +71,10 @@ void metrics_report(void)
      * disk queue, seek and transfer. */
     printf("  recoveries=%ld recovery_lost_cpu=%ld\n", deadlock_recoveries, recovery_lost_cpu);
     if (cfg.deadlock_interval > 0)
-        printf("  deadlock_checks=%ld deadlocks=%ld avg_detection_delay=%.2f\n",
+        printf("  deadlock_checks=%ld deadlocks=%ld avg_detection_delay=%.2f detection_cpu=%ld\n",
                deadlock_checks, deadlocks_found,
-               deadlocks_found ? (double)detection_delay_total / deadlocks_found : 0);
+               deadlocks_found ? (double)detection_delay_total / deadlocks_found : 0,
+               detection_ticks);
     if (cfg.deadlock_action && !strcmp(cfg.deadlock_action, "restart")) {
         int max_rb = 0; long total_rb = 0;
         for (int i = 0; i < nprocs; i++) {
