@@ -8,6 +8,7 @@
 !/tests/
 !/workloads/
 !/tools/
+!/.github/
 
 # Only simulator tools belong in the code repository.
 /tools/*
